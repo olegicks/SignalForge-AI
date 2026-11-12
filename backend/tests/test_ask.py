@@ -243,7 +243,7 @@ def test_question_at_the_300_char_limit_is_accepted(make_client) -> None:
 
 def test_rate_limit_per_ip(make_client) -> None:
     client, _ = make_client(GOOD_REPLY, limit=5)
-    headers = {"X-Forwarded-For": "203.0.113.7, 10.0.0.1"}
+    headers = {"X-Forwarded-For": "203.0.113.7"}
     codes = [
         client.post("/ask", json={"question": "How is Apple?"}, headers=headers).status_code
         for _ in range(6)
@@ -252,6 +252,23 @@ def test_rate_limit_per_ip(make_client) -> None:
     # Another client is not affected.
     other = {"X-Forwarded-For": "198.51.100.2"}
     assert client.post("/ask", json={"question": "Apple?"}, headers=other).status_code == 200
+
+
+def test_rate_limit_cannot_be_dodged_with_a_fake_forwarded_header(make_client) -> None:
+    """Regression: production keyed on the first X-Forwarded-For entry, which the client sets.
+
+    The proxy appends the real address, so the right-most entry is the one to trust.
+    """
+    client, _ = make_client(GOOD_REPLY, limit=5)
+    codes = [
+        client.post(
+            "/ask",
+            json={"question": "How is Apple?"},
+            headers={"X-Forwarded-For": f"10.9.9.{i}, 203.0.113.7"},
+        ).status_code
+        for i in range(6)
+    ]
+    assert codes == [200] * 5 + [429]
 
 
 def test_daily_cap(make_client, corpus: Session, monkeypatch: pytest.MonkeyPatch) -> None:

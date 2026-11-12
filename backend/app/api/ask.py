@@ -56,10 +56,16 @@ def get_rate_limiter() -> RateLimiter:
 
 
 def client_ip(request: Request) -> str:
-    # Render puts the real client first in X-Forwarded-For.
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded.strip():
-        return forwarded.split(",")[0].strip()
+    """The client address as seen by our own proxy.
+
+    Clients can send any X-Forwarded-For they like, and proxies append to it, so only the
+    right-most entry (added by Render's proxy) can be trusted. Taking the first one let a
+    client dodge the rate limit by sending a fake header (seen in production).
+    """
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",")]
+    forwarded = [part for part in forwarded if part]
+    if forwarded:
+        return forwarded[-1]
     return request.client.host if request.client else "unknown"
 
 
