@@ -142,6 +142,7 @@ def process_ticker(
             as_of_date=as_of_date,
             result=outcome.result,
             price_at_signal=metrics.last_close,
+            price_date=metrics.last_date,
         )
     return outcome
 
@@ -381,7 +382,8 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("cannot start: %s", exc)
         return 1
     if embedder is None and not options.no_llm:
-        logger.info("embedding disabled (OPENAI_EMBEDDING_MODEL is not set)")
+        # A warning, not info: without embeddings "Ask the news" silently stops seeing new news.
+        logger.warning("embedding disabled: OPENAI_EMBEDDING_MODEL is not set")
 
     if options.dry_run:
         summary = run_pipeline(options, settings, session=None, analyzer=analyzer)
