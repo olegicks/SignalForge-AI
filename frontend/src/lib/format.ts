@@ -1,3 +1,6 @@
+// The UI is in English, so dates and numbers are formatted the same way for everyone.
+const LOCALE = 'en-US'
+
 export function pct(fraction: number | null | undefined, digits = 1): string {
   if (fraction === null || fraction === undefined) return '—'
   const value = fraction * 100
@@ -12,7 +15,7 @@ export function rate(fraction: number | null | undefined): string {
 
 export function price(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
-  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return value.toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 export function usd(value: number): string {
@@ -21,14 +24,14 @@ export function usd(value: number): string {
 
 export function dateTime(iso: string | null): string {
   if (!iso) return '—'
-  return new Date(iso).toLocaleString(undefined, {
+  return new Date(iso).toLocaleString(LOCALE, {
     dateStyle: 'medium',
     timeStyle: 'short',
   })
 }
 
 export function shortDate(isoDate: string): string {
-  return new Date(`${isoDate}T00:00:00`).toLocaleDateString(undefined, {
+  return new Date(`${isoDate}T00:00:00`).toLocaleDateString(LOCALE, {
     month: 'short',
     day: 'numeric',
   })
