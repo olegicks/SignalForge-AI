@@ -56,12 +56,17 @@ def get_rate_limiter() -> RateLimiter:
 
 
 def client_ip(request: Request) -> str:
-    """The client address as seen by our own proxy.
+    """The real client address, for the rate limit.
 
-    Clients can send any X-Forwarded-For they like, and proxies append to it, so only the
-    right-most entry (added by Render's proxy) can be trusted. Taking the first one let a
-    client dodge the rate limit by sending a fake header (seen in production).
+    Render serves through Cloudflare, which sets CF-Connecting-IP to the client's address and
+    overwrites any value the client sends. X-Forwarded-For can't be trusted there: its first
+    entry is whatever the client sent, and the last is a Cloudflare edge address that changes
+    between requests. Both let forged headers dodge the limit in production. Without
+    Cloudflare (local runs), the right-most X-Forwarded-For entry or the socket address is used.
     """
+    cloudflare = request.headers.get("cf-connecting-ip", "").strip()
+    if cloudflare:
+        return cloudflare
     forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",")]
     forwarded = [part for part in forwarded if part]
     if forwarded:

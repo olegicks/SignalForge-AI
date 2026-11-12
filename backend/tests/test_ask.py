@@ -254,11 +254,27 @@ def test_rate_limit_per_ip(make_client) -> None:
     assert client.post("/ask", json={"question": "Apple?"}, headers=other).status_code == 200
 
 
-def test_rate_limit_cannot_be_dodged_with_a_fake_forwarded_header(make_client) -> None:
-    """Regression: production keyed on the first X-Forwarded-For entry, which the client sets.
-
-    The proxy appends the real address, so the right-most entry is the one to trust.
+def test_rate_limit_uses_cloudflare_client_ip_over_forwarded_for(make_client) -> None:
+    """Regression: in production (Render behind Cloudflare) X-Forwarded-For starts with the
+    client's own, forgeable value and ends with a changing Cloudflare edge address, so neither
+    end is stable. Cloudflare's CF-Connecting-IP is the real client.
     """
+    client, _ = make_client(GOOD_REPLY, limit=5)
+    codes = [
+        client.post(
+            "/ask",
+            json={"question": "How is Apple?"},
+            headers={
+                "X-Forwarded-For": f"10.9.9.{i}, 203.0.113.7, 172.70.0.{i}",
+                "CF-Connecting-IP": "203.0.113.7",
+            },
+        ).status_code
+        for i in range(6)
+    ]
+    assert codes == [200] * 5 + [429]
+
+
+def test_without_cloudflare_the_right_most_forwarded_entry_is_used(make_client) -> None:
     client, _ = make_client(GOOD_REPLY, limit=5)
     codes = [
         client.post(
