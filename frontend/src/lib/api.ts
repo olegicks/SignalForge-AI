@@ -38,6 +38,7 @@ export interface Signal {
   return_7d: number | null
   price_30d: number | null
   return_30d: number | null
+  price_date: string | null
   benchmark_return_7d: number | null
   benchmark_return_30d: number | null
 }
@@ -83,24 +84,42 @@ export interface HorizonStats {
   directional: number
   hits: number
   hit_rate: number | null
+  /** 95% Wilson confidence interval [low, high]. */
+  hit_rate_ci: number[] | null
+  /** What random calls with the same bullish/bearish mix would hit in this market. */
+  expected_hit_rate: number | null
   /** How often an "always bullish" guess would have hit. */
   base_rate_up: number | null
   relative_directional: number
   relative_hits: number
   /** Hit rate against the benchmark: bullish beat SPY, bearish lagged it. */
   relative_hit_rate: number | null
+  relative_hit_rate_ci: number[] | null
   avg_benchmark_return: number | null
   by_signal: Record<
     SignalType,
-    { count: number; avg_return: number | null; avg_excess_return: number | null }
+    {
+      count: number
+      hits: number | null
+      hit_rate: number | null
+      expected_hit_rate: number | null
+      avg_return: number | null
+      avg_excess_return: number | null
+    }
   >
   by_confidence: { bucket: string; count: number; hits: number; hit_rate: number | null }[]
 }
 
+export interface EvaluatedSignal extends Signal {
+  /** A newer signal measures the same price window, so this one is left out of the stats. */
+  overlaps_newer: boolean
+}
+
 export interface TrackRecord {
   total_signals: number
+  overlapping_excluded: number
   horizons: HorizonStats[]
-  recent_evaluated: Signal[]
+  recent_evaluated: EvaluatedSignal[]
 }
 
 export class ApiError extends Error {

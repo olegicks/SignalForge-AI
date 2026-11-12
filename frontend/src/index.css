@@ -896,3 +896,13 @@ path.price-line,
     margin-left: 32px;
   }
 }
+
+/* Track record: signals left out because a newer one covers the same price window */
+.overlap {
+  color: var(--text-3);
+}
+.overlap-tag {
+  margin-left: 6px;
+  font-size: 0.7rem;
+  text-transform: none;
+}

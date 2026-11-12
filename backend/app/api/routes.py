@@ -5,10 +5,11 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.schemas import (
+    EvaluatedSignalOut,
     HealthOut,
     LatestSignalOut,
     LatestSignalsOut,
@@ -19,7 +20,7 @@ from app.schemas import (
     TickerDetailOut,
     TrackRecordOut,
 )
-from app.stats import Outcome, horizon_stats
+from app.stats import Outcome, horizon_stats, independent_windows
 from core.config import get_settings
 from core.db import get_engine, get_session
 from core.models import NewsItem, PipelineRun, PriceBar, Signal
@@ -166,27 +167,40 @@ def track_record(
 ) -> TrackRecordOut:
     total = session.scalar(select(func.count()).select_from(Signal)) or 0
 
+    evaluated = list(
+        session.scalars(
+            select(Signal)
+            .where(or_(Signal.return_7d.is_not(None), Signal.return_30d.is_not(None)))
+            .order_by(Signal.as_of_date.desc(), Signal.ticker)
+        )
+    )
+    # Each price window counts once (weekend and Monday signals share one).
+    independent = independent_windows(evaluated)
+    kept_ids = {s.id for s in independent}
+
     horizons = []
-    for days, column, bench_column in (
-        (7, Signal.return_7d, Signal.benchmark_return_7d),
-        (30, Signal.return_30d, Signal.benchmark_return_30d),
-    ):
-        rows = session.execute(
-            select(Signal.signal, Signal.confidence, column, bench_column).where(
-                column.is_not(None)
+    for days in (7, 30):
+        outcomes = [
+            Outcome(
+                signal=s.signal,
+                confidence=s.confidence,
+                ret=getattr(s, f"return_{days}d"),
+                benchmark=getattr(s, f"benchmark_return_{days}d"),
             )
-        ).all()
-        outcomes = [Outcome(signal=s, confidence=c, ret=r, benchmark=b) for s, c, r, b in rows]
+            for s in independent
+            if getattr(s, f"return_{days}d") is not None
+        ]
         horizons.append(horizon_stats(days, outcomes))
 
-    recent = session.scalars(
-        select(Signal)
-        .where(Signal.return_7d.is_not(None))
-        .order_by(Signal.as_of_date.desc(), Signal.ticker)
-        .limit(recent_limit)
-    ).all()
+    recent = [
+        EvaluatedSignalOut.model_validate(s).model_copy(
+            update={"overlaps_newer": s.id not in kept_ids}
+        )
+        for s in evaluated[:recent_limit]
+    ]
     return TrackRecordOut(
         total_signals=total,
+        overlapping_excluded=len(evaluated) - len(independent),
         horizons=horizons,
-        recent_evaluated=[SignalOut.model_validate(s) for s in recent],
+        recent_evaluated=recent,
     )

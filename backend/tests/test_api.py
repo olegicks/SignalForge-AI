@@ -187,6 +187,29 @@ def test_server_error_keeps_cors_headers() -> None:
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
+def test_track_record_counts_a_shared_price_window_once(
+    client: TestClient, seeded: Session
+) -> None:
+    run = seeded.query(PipelineRun).filter_by(status="success").one()
+    for as_of in (date(2026, 9, 5), date(2026, 9, 7)):  # Saturday and Monday, same Friday close
+        seeded.add(
+            make_signal(
+                run, "NVDA", as_of, return_7d=0.05, price_date=date(2026, 9, 4), confidence=0.5
+            )
+        )
+    seeded.flush()
+
+    body = client.get("/stats/track-record").json()
+    seven = body["horizons"][0]
+    # Before: AAPL hit + MSFT hit. Now one NVDA window more, not two.
+    assert (seven["directional"], seven["hits"]) == (3, 3)
+    assert body["overlapping_excluded"] == 1
+    flags = {(s["ticker"], s["as_of_date"]): s["overlaps_newer"] for s in body["recent_evaluated"]}
+    assert flags[("NVDA", "2026-09-05")] is True
+    assert flags[("NVDA", "2026-09-07")] is False
+    assert seven["hit_rate_ci"][0] < 1.0 <= seven["hit_rate_ci"][1] + 1e-9
+
+
 def test_api_is_read_only(client: TestClient) -> None:
     assert client.post("/signals").status_code == 405
     assert client.get("/openapi.json").status_code == 200

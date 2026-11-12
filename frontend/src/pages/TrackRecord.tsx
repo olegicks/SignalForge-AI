@@ -8,11 +8,24 @@ import { useRowLink } from '../lib/useRowLink'
 
 const SIGNAL_TYPES: SignalType[] = ['bullish', 'bearish', 'neutral']
 
+function interval(ci: number[] | null): string | null {
+  return ci ? `${rate(ci[0])}–${rate(ci[1])}` : null
+}
+
 function HitRateCard({ stats }: { stats: HorizonStats }) {
+  const ci = interval(stats.hit_rate_ci)
   return (
     <section className="card hero-card">
       <h2 className="card-title">{stats.horizon_days}-day hit rate</h2>
       <div className="hero-number">{rate(stats.hit_rate)}</div>
+      {ci && (
+        <p
+          className="muted small"
+          title="95% Wilson confidence interval: with this few signals the true rate could be anywhere in this range"
+        >
+          95% CI {ci}
+        </p>
+      )}
       <p className="muted">
         {stats.directional > 0
           ? `${stats.hits} of ${stats.directional} bullish/bearish signals moved the right way`
@@ -21,6 +34,16 @@ function HitRateCard({ stats }: { stats: HorizonStats }) {
           ` · ${stats.evaluated - stats.directional} neutral excluded`}
       </p>
       <dl className="mini-stats">
+        <div>
+          <dt title="What random calls with the same bullish/bearish mix would hit in this market">
+            By chance
+          </dt>
+          <dd>{rate(stats.expected_hit_rate)}</dd>
+        </div>
+        <div>
+          <dt title="How often a naive 'always bullish' guess would have hit">Always bullish</dt>
+          <dd>{rate(stats.base_rate_up)}</dd>
+        </div>
         <div>
           <dt title="Bullish calls that beat SPY and bearish calls that lagged it">vs SPY</dt>
           <dd>
@@ -31,12 +54,6 @@ function HitRateCard({ stats }: { stats: HorizonStats }) {
           </dd>
         </div>
         <div>
-          <dt title="How often a naive 'always bullish' guess would have hit">
-            Always-bullish baseline
-          </dt>
-          <dd>{rate(stats.base_rate_up)}</dd>
-        </div>
-        <div>
           <dt>SPY avg return</dt>
           <dd>{pct(stats.avg_benchmark_return, 2)}</dd>
         </div>
@@ -45,25 +62,35 @@ function HitRateCard({ stats }: { stats: HorizonStats }) {
   )
 }
 
-function ReturnsBySignal({ horizons }: { horizons: HorizonStats[] }) {
+function BySignalType({ horizons }: { horizons: HorizonStats[] }) {
+  // Only horizons with data; a column of dashes says nothing.
+  const shown = horizons.filter((h) => h.evaluated > 0)
+  const columns = shown.length > 0 ? shown : horizons.slice(0, 1)
   return (
     <section className="card">
-      <h2 className="card-title">Average return by signal type</h2>
+      <h2 className="card-title">By signal type</h2>
       <p className="muted small">
-        "vs SPY" is the return above the market over the same days. A real edge shows up there,
-        not just in a rising market.
+        "By chance" is what a random call of that type would hit in the same market (the share of
+        stocks that rose, or fell). "vs SPY" is the average return above the market over the same
+        days. A real edge shows up in both, not just in a rising market.
       </p>
       <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
               <th>Signal</th>
-              {horizons.map((h) => [
+              {columns.map((h) => [
+                <th key={`${h.horizon_days}-hit`} className="num">
+                  {h.horizon_days}d hit rate
+                </th>,
+                <th key={`${h.horizon_days}-chance`} className="num">
+                  by chance
+                </th>,
                 <th key={`${h.horizon_days}-ret`} className="num">
-                  {h.horizon_days}d avg return (n)
+                  avg return (n)
                 </th>,
                 <th key={`${h.horizon_days}-ex`} className="num">
-                  {h.horizon_days}d vs SPY
+                  vs SPY
                 </th>,
               ])}
             </tr>
@@ -74,15 +101,23 @@ function ReturnsBySignal({ horizons }: { horizons: HorizonStats[] }) {
                 <td>
                   <SignalBadge signal={type} />
                 </td>
-                {horizons.map((h) => [
-                  <td key={`${h.horizon_days}-ret`} className="num">
-                    {pct(h.by_signal[type].avg_return, 2)}{' '}
-                    <span className="muted">({h.by_signal[type].count})</span>
-                  </td>,
-                  <td key={`${h.horizon_days}-ex`} className="num">
-                    {pct(h.by_signal[type].avg_excess_return, 2)}
-                  </td>,
-                ])}
+                {columns.map((h) => {
+                  const t = h.by_signal[type]
+                  return [
+                    <td key={`${h.horizon_days}-hit`} className="num">
+                      {rate(t.hit_rate)}
+                    </td>,
+                    <td key={`${h.horizon_days}-chance`} className="num muted">
+                      {rate(t.expected_hit_rate)}
+                    </td>,
+                    <td key={`${h.horizon_days}-ret`} className="num">
+                      {pct(t.avg_return, 2)} <span className="muted">({t.count})</span>
+                    </td>,
+                    <td key={`${h.horizon_days}-ex`} className="num">
+                      {pct(t.avg_excess_return, 2)}
+                    </td>,
+                  ]
+                })}
               </tr>
             ))}
           </tbody>
@@ -141,6 +176,8 @@ function Content({ data }: { data: TrackRecordData }) {
           Every signal is checked 7 and 30 calendar days later against the first available close.
           A bullish signal hits if the price went up; a bearish one hits if it went down. Neutral
           signals are not counted. {data.total_signals} signals recorded so far.
+          {data.overlapping_excluded > 0 &&
+            ` ${data.overlapping_excluded} are left out of the numbers because a newer signal measures the same price window (for example a weekend run and the following Monday).`}
         </p>
       </div>
       <div className="grid-2">
@@ -148,7 +185,7 @@ function Content({ data }: { data: TrackRecordData }) {
           <HitRateCard key={h.horizon_days} stats={h} />
         ))}
       </div>
-      <ReturnsBySignal horizons={data.horizons} />
+      <BySignalType horizons={data.horizons} />
       <ByConfidence horizons={data.horizons} />
       <section className="card">
         <h2 className="card-title">Evaluated signals</h2>
@@ -177,8 +214,19 @@ function Content({ data }: { data: TrackRecordData }) {
               </thead>
               <tbody>
                 {data.recent_evaluated.map((s) => (
-                  <tr key={s.id} {...rowLink(`/tickers/${s.ticker}`)} title={`Open ${s.ticker} details`}>
-                    <td>{shortDate(s.as_of_date)}</td>
+                  <tr
+                    key={s.id}
+                    {...rowLink(`/tickers/${s.ticker}`)}
+                    title={
+                      s.overlaps_newer
+                        ? 'Not counted: a newer signal measures the same price window'
+                        : `Open ${s.ticker} details`
+                    }
+                  >
+                    <td className={s.overlaps_newer ? 'overlap' : undefined}>
+                      {shortDate(s.as_of_date)}
+                      {s.overlaps_newer && <span className="tag overlap-tag">not counted</span>}
+                    </td>
                     <td>
                       <Link to={`/tickers/${s.ticker}`} className="ticker-link">
                         {s.ticker}

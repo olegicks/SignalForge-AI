@@ -90,6 +90,8 @@ class Signal(Base):
     key_factors: Mapped[list[str]] = mapped_column(JSONB, default=list)
     sources: Mapped[list[str]] = mapped_column(JSONB, default=list)
     price_at_signal: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    # The session whose close is price_at_signal (see migration 0005).
+    price_date: Mapped[date | None] = mapped_column(Date)
     model: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -49,6 +49,7 @@ class SignalOut(ORMModel):
     return_7d: float | None
     price_30d: float | None
     return_30d: float | None
+    price_date: date | None
     benchmark_return_7d: float | None
     benchmark_return_30d: float | None
     evaluated_7d_at: datetime | None
@@ -100,6 +101,11 @@ class ConfidenceBucketStats(BaseModel):
 
 class SignalTypeStats(BaseModel):
     count: int
+    hits: int | None
+    hit_rate: float | None
+    # Hit rate random calls of this type would get in the same market (share of stocks that
+    # rose for bullish, fell for bearish).
+    expected_hit_rate: float | None
     avg_return: float | None
     avg_excess_return: float | None
 
@@ -110,19 +116,29 @@ class HorizonStats(BaseModel):
     directional: int
     hits: int
     hit_rate: float | None
+    hit_rate_ci: list[float] | None = Field(description="95% Wilson interval [low, high]")
+    expected_hit_rate: float | None
     base_rate_up: float | None
     relative_directional: int
     relative_hits: int
     relative_hit_rate: float | None
+    relative_hit_rate_ci: list[float] | None
     avg_benchmark_return: float | None
     by_signal: dict[str, SignalTypeStats]
     by_confidence: list[ConfidenceBucketStats]
 
 
+class EvaluatedSignalOut(SignalOut):
+    # True when a newer signal measures the same price window; it is left out of the stats.
+    overlaps_newer: bool = False
+
+
 class TrackRecordOut(BaseModel):
     total_signals: int
+    # Signals left out because a newer one covers the same price window (e.g. weekend runs).
+    overlapping_excluded: int
     horizons: list[HorizonStats]
-    recent_evaluated: list[SignalOut]
+    recent_evaluated: list[EvaluatedSignalOut]
 
 
 # --- Ask the news ------------------------------------------------------------

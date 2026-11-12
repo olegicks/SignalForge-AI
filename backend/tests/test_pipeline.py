@@ -99,6 +99,8 @@ def test_full_run_saves_everything(
     assert [s.ticker for s in signals] == ["AAPL", "MSFT"]
     assert signals[0].as_of_date == date(2026, 10, 30)
     assert float(signals[0].price_at_signal) == 100.0
+    # The session whose close that is (fake history ends on Thursday 2026-10-29).
+    assert signals[0].price_date == date(2026, 10, 29)
     assert count(db_session, NewsItem) == 3
     assert count(db_session, PriceBar) > 0
 

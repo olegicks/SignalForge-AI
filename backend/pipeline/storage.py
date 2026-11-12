@@ -56,6 +56,7 @@ def upsert_signal(
     as_of_date: date,
     result: SignalResult,
     price_at_signal: float,
+    price_date: date | None = None,
 ) -> int:
     """Create or replace the signal for (ticker, as_of_date). Returns the signal id."""
     values = {
@@ -70,6 +71,7 @@ def upsert_signal(
         "key_factors": result.key_factors,
         "sources": result.sources,
         "price_at_signal": Decimal(str(price_at_signal)),
+        "price_date": price_date,
         "model": result.model,
     }
     stmt = insert(Signal).values(values)
