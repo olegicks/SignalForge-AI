@@ -17,7 +17,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169e1?logo=postgresql&logoColor=white)
 ![OpenAI](https://img.shields.io/badge/OpenAI-Structured_Outputs-412991?logo=openai&logoColor=white)
 
-[**Live demo**](https://signal-forge-ai.vercel.app) · [API docs](https://signalforge-api-92bs.onrender.com/docs) · [How it works](#how-it-works) · [Ask the news](#how-rag-works) · [Track record](#how-the-track-record-works) · [Run it yourself](#local-setup)
+[**Live demo**](https://signal-forge-ai.vercel.app) · [API docs](https://signalforge-api-92bs.onrender.com/docs) · [How it works](#how-it-works) · [Ask the news](#how-rag-works) · [Track record](#how-the-track-record-works) · [Results](#results-so-far) · [Run it yourself](#local-setup)
 
 </div>
 
@@ -54,7 +54,7 @@ It runs entirely on free tiers. A full daily run of 25 tickers costs about **$0.
 | ⏰ **Runs itself** | A GitHub Actions cron job every weekday at 05:17 UTC. It applies migrations, then runs the pipeline. |
 | 🧱 **Fails gracefully** | Each ticker is isolated. Network calls retry with backoff. A run ends as `success`, `partial` or `failed`. |
 | 💸 **Cost-aware** | Token usage and the estimated cost of every run are logged and shown on the dashboard. Tickers with no news skip the LLM. |
-| ✅ **Tested** | 127 pytest tests against a real Postgres, with yfinance, RSS and OpenAI mocked. CI runs ruff, pytest and the frontend build. |
+| ✅ **Tested** | 132 pytest tests against a real Postgres, with yfinance, RSS and OpenAI mocked. CI runs ruff, pytest and the frontend build. |
 
 ## How it works
 
@@ -111,7 +111,7 @@ flowchart LR
 
 Every stored news item (title and summary) and every signal explanation is embedded by the daily pipeline into a 512-dimension vector in Postgres (pgvector, HNSW index, cosine distance). `POST /ask` embeds the question, retrieves the `RAG_TOP_K` closest items (optionally for one ticker) and drops anything below `RAG_MIN_SIMILARITY`. On real data, relevant items scored 0.44–0.70 and an off-topic question 0.18 at most. The surviving items go to the model **numbered and without URLs**; the model returns `{answer, source_ids, sufficient_evidence}` through Structured Outputs, and the code maps the numbers back to sources, the same pattern as the signal analyzer. Unknown numbers are dropped. If nothing relevant is retrieved, the model says the evidence is insufficient, or no valid source is cited, the API returns "not enough data in the news database" instead of guessing.
 
-Costs are capped: questions are limited to 300 characters, each client IP to `ASK_RATE_LIMIT_PER_MINUTE` (5) per minute, and the whole API to `ASK_DAILY_LIMIT` (200) questions per UTC day, counted in the database. A typical answer costs about $0.0001–0.0002. Only metadata is logged (hashed IP, ticker, tokens, cost), never the question text.
+Costs are capped: questions are limited to 300 characters, each client IP to `ASK_RATE_LIMIT_PER_MINUTE` (5) per minute (the IP is the right-most `X-Forwarded-For` entry, the one Render's proxy adds, so a forged header can't dodge it), and the whole API to `ASK_DAILY_LIMIT` (200) questions per UTC day, counted in the database. A typical answer costs about $0.0001–0.0002. Only metadata is logged (hashed IP, ticker, tokens, cost), never the question text.
 
 ## API
 
@@ -137,7 +137,28 @@ Read-only except `POST /ask`. Interactive docs: [`/docs`](https://signalforge-ap
   - **excess return**, the stock's return minus SPY's;
   - a **relative hit rate**: a bullish call hits if it beat SPY, a bearish call if it lagged SPY;
   - an **"always bullish" baseline**: how often any stock simply went up. A hit rate means little unless it beats this.
+- **Hit rate by chance.** A random bullish call hits as often as stocks rose in that period, a random bearish call as often as they fell. Each signal type is shown next to that rate, and the overall hit rate next to what random calls with the same bullish/bearish mix would score.
+- **Confidence intervals.** Hit rates come with a 95% Wilson interval, so a small sample can't pass for a result.
+- **One count per price window.** Every signal stores `price_date`, the session whose close it starts from. A weekend signal and the next Monday's both start from Friday's close and end at the same target close, so they measure one price move; only the newer one is counted, and the dashboard marks the other "not counted".
 - `/stats/track-record` returns all of the above for both horizons, plus average return and excess return by signal type, and hit rates by confidence bucket (0–0.4, 0.4–0.7, 0.7–1.0). If confidence means anything, the higher buckets should hit more often.
+
+## Results so far
+
+The first 7-day results, as of 2026-11-12: 75 independent signals from Nov 2–4, 39 of them bullish or bearish. The 30-day horizon has no results yet (the first ones arrive Dec 1).
+
+| 7-day outcome | Signals | Hit rate | By chance | Avg return vs SPY |
+|---|---|---|---|---|
+| Bullish | 24 | **75%** | 65% | +1.61% |
+| Bearish | 15 | **47%** | 35% | −0.32% |
+| All directional | 39 | **64%** (95% CI 48–77%) | 54% | |
+| Neutral (not scored) | 36 | | | −0.69% |
+
+**How to read it.** Both signal types beat chance by about 10 points, and bullish calls beat SPY by 1.6% on average. But with 39 scored signals the confidence interval (48–77%) still includes the 54% that random calls would get, so this is **not yet evidence of skill**. One week of one market regime proves little either way. Two things to watch:
+
+- **Confidence is not calibrated yet.** The 0.7–1.0 bucket hit 3 of 7 (43%), worse than the 0.4–0.7 bucket (20 of 30, 67%). Six of the seven confident calls were bearish, and four of them missed (AMD, AAPL, GOOGL and ORCL on Nov 4) in a week when most stocks rose.
+- **Neutral is the most common call** (36 of 75), which matches the prompt's instruction to stay neutral on thin or mixed news.
+
+The dashboard's [Track record](https://signal-forge-ai.vercel.app/track-record) page always shows the current numbers.
 
 ## Tech stack
 
@@ -299,6 +320,7 @@ Frontend: `VITE_API_URL`, the public URL of the API.
 
 ## Limitations
 
+- GitHub runs scheduled jobs late on the free tier. The 05:17 UTC job has started at 12:44–13:55 UTC so far, still before the US open (14:30 UTC). Prices only ever use completed sessions, so even a run that starts after the open stores the previous close.
 - yfinance is unofficial and can break or rate-limit. Calls are retried and failures are isolated per ticker. Yahoo's news feed is sometimes empty, so Google News carries most of the load.
 - Headlines and short summaries are a thin signal; full articles are not read.
 - Google News links are redirect URLs. An article relevant to two tickers is stored once, under the first.
