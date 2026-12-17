@@ -39,6 +39,12 @@ export interface Signal {
   price_30d: number | null
   return_30d: number | null
   price_date: string | null
+  strategy?: string
+  prompt_version?: string
+  relative_signal?: 'outperform' | 'underperform' | 'neutral' | null
+  p_outperform_7d?: number | null
+  p_outperform_30d?: number | null
+  p_calibrated_7d?: number | null
   benchmark_return_7d: number | null
   benchmark_return_30d: number | null
 }
@@ -115,10 +121,51 @@ export interface EvaluatedSignal extends Signal {
   overlaps_newer: boolean
 }
 
+export interface ReliabilityBin {
+  low: number
+  high: number
+  count: number
+  mean_p: number | null
+  hit_rate: number | null
+}
+
+/** Calls on the return in excess of SPY: the primary metric. */
+export interface RelativeHorizonStats {
+  horizon_days: number
+  evaluated: number
+  calls: number
+  coverage: number | null
+  hits: number
+  hit_rate: number | null
+  hit_rate_ci: number[] | null
+  expected_hit_rate: number | null
+  always_outperform_hit_rate: number | null
+  momentum_on_calls: number | null
+  momentum_on_calls_n: number
+  momentum_all: number | null
+  momentum_all_ci: number[] | null
+  momentum_all_n: number
+  avg_excess_on_calls: number | null
+  brier_raw: number | null
+  brier_calibrated: number | null
+  calibrated_share: number | null
+  reliability: ReliabilityBin[]
+}
+
+export interface VersionStats {
+  strategy: string
+  prompt_version: string
+  signals: number
+  first_date: string | null
+  last_date: string | null
+  horizons: RelativeHorizonStats[]
+}
+
 export interface TrackRecord {
   total_signals: number
   overlapping_excluded: number
   horizons: HorizonStats[]
+  versions: VersionStats[]
   recent_evaluated: EvaluatedSignal[]
 }
 
