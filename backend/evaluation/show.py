@@ -20,9 +20,8 @@ def main(path: str = "../docs/evaluation-results.json") -> None:
                     f"edge={m['avg_excess_in_call_direction']} brier={m['brier']}"
                 )
             for pair, c in data["comparisons"].items():
-                print(
-                    f"  {pair:32} diff={c['difference']} ci={c['ci']} significant={c['significant']}"
-                )
+                verdict = "significant" if c["significant"] else "not significant"
+                print(f"  {pair:32} diff={c['difference']} ci={c['ci']} ({verdict})")
 
 
 if __name__ == "__main__":
