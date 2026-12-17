@@ -1,0 +1,543 @@
+{
+  "id": "SfDailyPipeline1",
+  "name": "SignalForge daily pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 7 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "a6399207-490a-51fc-afa2-16e19ed366b3",
+      "name": "Weekdays 07:15 (Europe/Vienna)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5250074e-9a38-5a21-9ba9-db5c44cb4fd1",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ orchestrator: 'n8n' }) }}"
+      },
+      "id": "88b71348-e812-595e-813a-89d2115428ac",
+      "name": "Create run record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "22ea85dc-97c0-5129-80d4-7d8733fcefe7",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a4231335-ca06-51e8-b4fa-d5ff558eb17d",
+      "name": "Run claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "28fd20c8-f7e8-5025-b2ae-12153ddf41c9",
+      "name": "Already ran today (409): stop",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        720,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/watchlist",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "6bd825dc-bbe1-51d9-a9eb-ee9575e37052",
+      "name": "Get watchlist",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "cf71d3d4-b90d-5d3e-ad9b-35e18b99ae52",
+      "name": "Loop over tickers",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.rss_url }}",
+        "options": {}
+      },
+      "id": "bba796fa-a803-5157-9412-f233769948e8",
+      "name": "Fetch news (Google News RSS)",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        140
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Shape the RSS items for the scoring endpoint. A failed or empty feed still yields one item\n// (the backend also fetches news itself and filters everything), so the loop never stalls.\nconst ticker = $('Loop over tickers').first().json.ticker;\nconst news = $input.all()\n  .map((i) => i.json)\n  .filter((n) => n && n.title && n.link && !n.error)\n  .slice(0, 40)\n  .map((n) => ({\n    title: n.title,\n    link: n.link,\n    isoDate: n.isoDate ?? null,\n    pubDate: n.pubDate ?? null,\n    source: typeof n.source === 'object' && n.source ? (n.source._ ?? null) : (n.source ?? null),\n    contentSnippet: n.contentSnippet ?? null,\n  }));\nreturn [{ json: { ticker, news } }];"
+      },
+      "id": "3773427a-4b0c-57aa-8eb9-a64453e085c5",
+      "name": "Collect news",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/runs/{{ $('Create run record').first().json.body.run_id }}/tickers/{{ $json.ticker }}/score",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ news: $json.news }) }}"
+      },
+      "id": "228ba410-8bcc-53aa-92bc-5e5f651448dd",
+      "name": "Score ticker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check the scoring endpoint's answer before it counts. A wrong shape or an out-of-range value\n// is recorded as a problem for this ticker (sent to the finish step) and the loop carries on.\nconst r = $json;\nconst problems = [];\nif (typeof r.ticker !== 'string') problems.push('missing ticker');\nif (typeof r.ok !== 'boolean') problems.push('missing ok flag');\nconst inRange = (p) => p === null || p === undefined || (typeof p === 'number' && p >= 0 && p <= 1);\nif (r.ok === true) {\n  if (!['outperform', 'underperform', 'neutral', null, undefined].includes(r.relative_signal)) {\n    problems.push(`bad relative_signal ${r.relative_signal}`);\n  }\n  if (!inRange(r.p_outperform_7d) || !inRange(r.p_calibrated_7d)) problems.push('probability out of range');\n  if (!Number.isInteger(r.input_tokens) || !Number.isInteger(r.output_tokens)) problems.push('bad token counts');\n}\nconst ticker = r.ticker ?? $('Loop over tickers').item.json.ticker;\nreturn {\n  json: {\n    ticker,\n    valid: problems.length === 0,\n    ok: r.ok === true && problems.length === 0,\n    error: problems.length ? `${ticker}: invalid response (${problems.join(', ')})` : (r.error ?? null),\n    relative_signal: r.relative_signal ?? null,\n    p_outperform_7d: r.p_outperform_7d ?? null,\n    input_tokens: r.input_tokens ?? 0,\n    output_tokens: r.output_tokens ?? 0,\n  },\n};",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "3e445166-1bbf-5ac9-9c11-6dea32168c97",
+      "name": "Validate response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "id": "70b2bc45-af3a-5fc7-a673-15b533c21f5f",
+      "name": "Rate limit (2 s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        140
+      ],
+      "webhookId": "02a16813-aa11-5bb3-a0bf-bd489971e044"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/evaluate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "fa174a83-847c-51c8-915d-f1de3ce97d93",
+      "name": "Evaluate matured signals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/embed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "194cb4f9-7477-50c4-826e-5aa9fd863935",
+      "name": "Embed new news and signals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        -160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/runs/{{ $('Create run record').first().json.body.run_id }}/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ embedding_tokens: $('Embed new news and signals').first().json.tokens ?? 0, errors: $('Validate response').all().filter((i) => !i.json.valid).map((i) => i.json.error) }) }}"
+      },
+      "id": "4eeaf50b-54e3-5020-b071-ad11e1287441",
+      "name": "Finish run record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        -160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const run = $json;\nconst summary = [\n  `SignalForge run ${run.run_id} (${run.trading_date}): ${run.status}`,\n  `tickers ok ${run.tickers_processed}, failed ${run.tickers_failed}`,\n  `tokens ${run.input_tokens} in / ${run.output_tokens} out / ${run.embedding_tokens} embedding`,\n  `estimated cost $${Number(run.est_cost_usd).toFixed(4)}`,\n].join('\\n');\nreturn [{ json: { ...run, summary } }];"
+      },
+      "id": "f4dce249-1f0b-5358-965f-7caf25af8f25",
+      "name": "Run summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        -160
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 07:15 (Europe/Vienna)": {
+      "main": [
+        [
+          {
+            "node": "Create run record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Create run record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create run record": {
+      "main": [
+        [
+          {
+            "node": "Run claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run claimed?": {
+      "main": [
+        [
+          {
+            "node": "Get watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already ran today (409): stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get watchlist": {
+      "main": [
+        [
+          {
+            "node": "Loop over tickers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over tickers": {
+      "main": [
+        [
+          {
+            "node": "Evaluate matured signals",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch news (Google News RSS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch news (Google News RSS)": {
+      "main": [
+        [
+          {
+            "node": "Collect news",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect news": {
+      "main": [
+        [
+          {
+            "node": "Score ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score ticker": {
+      "main": [
+        [
+          {
+            "node": "Validate response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate response": {
+      "main": [
+        [
+          {
+            "node": "Rate limit (2 s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate limit (2 s)": {
+      "main": [
+        [
+          {
+            "node": "Loop over tickers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate matured signals": {
+      "main": [
+        [
+          {
+            "node": "Embed new news and signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed new news and signals": {
+      "main": [
+        [
+          {
+            "node": "Finish run record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish run record": {
+      "main": [
+        [
+          {
+            "node": "Run summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Vienna",
+    "errorWorkflow": "SfErrorHandler01",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

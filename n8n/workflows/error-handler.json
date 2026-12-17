@@ -1,0 +1,223 @@
+{
+  "id": "SfErrorHandler01",
+  "name": "SignalForge error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "eab41875-5ba5-5bf1-a220-1ceb66fb35d6",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SIGNALFORGE_API_URL }}/internal/runs/fail-latest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ error: `n8n: ${$json.execution.lastNodeExecuted}: ${$json.execution.error.message}`.slice(0, 3900) }) }}"
+      },
+      "id": "f5ef16c3-7920-534a-9c92-2e96112535af",
+      "name": "Mark run failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SfInternalApi001",
+          "name": "SignalForge internal API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c87af7f2-dcea-5674-885e-4a87b88ea29f",
+              "leftValue": "={{ $env.ALERT_CHANNEL }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8b09466f-2889-54c1-a02d-74e3198bf827",
+      "name": "Alert via Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "d0e3cd74-0233-513a-a8ef-f080cef72917",
+              "leftValue": "={{ $env.ALERT_CHANNEL }}",
+              "rightValue": "email",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6531e37e-1e5e-59fd-82ee-4a31b48a1144",
+      "name": "Alert via email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ `SignalForge pipeline FAILED\\nworkflow: ${$('Error Trigger').first().json.workflow.name}\\nnode: ${$('Error Trigger').first().json.execution.lastNodeExecuted}\\nerror: ${$('Error Trigger').first().json.execution.error.message}\\nexecution: ${$('Error Trigger').first().json.execution.url ?? ''}` }}",
+        "additionalFields": {}
+      },
+      "id": "8c6e0689-ef91-5ba0-bc90-c0c154530c50",
+      "name": "Send Telegram alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        -120
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "SfTelegramBot001",
+          "name": "Telegram bot"
+        }
+      },
+      "webhookId": "7218007b-e019-5878-ac2e-537420929357"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_EMAIL_FROM }}",
+        "toEmail": "={{ $env.ALERT_EMAIL_TO }}",
+        "subject": "SignalForge pipeline failed",
+        "emailFormat": "text",
+        "text": "={{ `SignalForge pipeline FAILED\\nworkflow: ${$('Error Trigger').first().json.workflow.name}\\nnode: ${$('Error Trigger').first().json.execution.lastNodeExecuted}\\nerror: ${$('Error Trigger').first().json.execution.error.message}\\nexecution: ${$('Error Trigger').first().json.execution.url ?? ''}` }}",
+        "options": {}
+      },
+      "id": "4de29ba2-68f6-5230-a450-c8b61823ded8",
+      "name": "Send email alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        100
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "SfSmtpAlerts0001",
+          "name": "SMTP alerts"
+        }
+      },
+      "webhookId": "0f6c0334-acac-5cb7-850c-1810f7cc48b0"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Mark run failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark run failed": {
+      "main": [
+        [
+          {
+            "node": "Alert via Telegram?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alert via email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert via Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Alert via email?": {
+      "main": [
+        [
+          {
+            "node": "Send email alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Vienna"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
