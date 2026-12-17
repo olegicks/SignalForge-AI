@@ -1,0 +1,417 @@
+{
+ "split": "2026-11-23",
+ "horizons": {
+  "7": {
+   "development": {
+    "strategies": {
+     "llm_v1": {
+      "windows": 375,
+      "days": 15,
+      "calls": 180,
+      "coverage": 0.48,
+      "hits": 103,
+      "hit_rate": 0.5722,
+      "wilson_ci": [
+       0.4992,
+       0.6422
+      ],
+      "day_bootstrap_ci": [
+       0.4767,
+       0.6667
+      ],
+      "chance": 0.5006,
+      "avg_excess_in_call_direction": 0.00578,
+      "brier": 0.2783
+     },
+     "momentum": {
+      "windows": 375,
+      "days": 15,
+      "calls": 374,
+      "coverage": 0.9973,
+      "hits": 220,
+      "hit_rate": 0.5882,
+      "wilson_ci": [
+       0.5377,
+       0.637
+      ],
+      "day_bootstrap_ci": [
+       0.5093,
+       0.656
+      ],
+      "chance": 0.5049,
+      "avg_excess_in_call_direction": 0.0049,
+      "brier": null
+     },
+     "always_outperform": {
+      "windows": 375,
+      "days": 15,
+      "calls": 375,
+      "coverage": 1.0,
+      "hits": 198,
+      "hit_rate": 0.528,
+      "wilson_ci": [
+       0.4774,
+       0.578
+      ],
+      "day_bootstrap_ci": [
+       0.4907,
+       0.568
+      ],
+      "chance": 0.528,
+      "avg_excess_in_call_direction": -0.00267,
+      "brier": null
+     }
+    },
+    "comparisons": {
+     "llm_v1 vs momentum": {
+      "difference": -0.016,
+      "ci": [
+       -0.0742,
+       0.0516
+      ],
+      "significant": false
+     },
+     "llm_v1 vs always_outperform": {
+      "difference": 0.0442,
+      "ci": [
+       -0.0544,
+       0.1433
+      ],
+      "significant": false
+     }
+    }
+   },
+   "test": {
+    "strategies": {
+     "llm_v1": {
+      "windows": 275,
+      "days": 11,
+      "calls": 105,
+      "coverage": 0.3818,
+      "hits": 52,
+      "hit_rate": 0.4952,
+      "wilson_ci": [
+       0.4015,
+       0.5893
+      ],
+      "day_bootstrap_ci": [
+       0.4211,
+       0.5784
+      ],
+      "chance": 0.5008,
+      "avg_excess_in_call_direction": 0.00293,
+      "brier": 0.2886
+     },
+     "momentum": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 148,
+      "hit_rate": 0.5382,
+      "wilson_ci": [
+       0.4791,
+       0.5962
+      ],
+      "day_bootstrap_ci": [
+       0.4545,
+       0.6145
+      ],
+      "chance": 0.4995,
+      "avg_excess_in_call_direction": 0.00298,
+      "brier": null
+     },
+     "always_outperform": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 136,
+      "hit_rate": 0.4945,
+      "wilson_ci": [
+       0.4359,
+       0.5533
+      ],
+      "day_bootstrap_ci": [
+       0.4582,
+       0.5309
+      ],
+      "chance": 0.4945,
+      "avg_excess_in_call_direction": -0.00112,
+      "brier": null
+     }
+    },
+    "comparisons": {
+     "llm_v1 vs momentum": {
+      "difference": -0.0429,
+      "ci": [
+       -0.1117,
+       0.0278
+      ],
+      "significant": false
+     },
+     "llm_v1 vs always_outperform": {
+      "difference": 0.0007,
+      "ci": [
+       -0.0526,
+       0.0597
+      ],
+      "significant": false
+     }
+    }
+   },
+   "all": {
+    "strategies": {
+     "llm_v1": {
+      "windows": 650,
+      "days": 26,
+      "calls": 285,
+      "coverage": 0.4385,
+      "hits": 155,
+      "hit_rate": 0.5439,
+      "wilson_ci": [
+       0.4858,
+       0.6007
+      ],
+      "day_bootstrap_ci": [
+       0.4778,
+       0.6113
+      ],
+      "chance": 0.4995,
+      "avg_excess_in_call_direction": 0.00473,
+      "brier": 0.2827
+     },
+     "momentum": {
+      "windows": 650,
+      "days": 26,
+      "calls": 649,
+      "coverage": 0.9985,
+      "hits": 368,
+      "hit_rate": 0.567,
+      "wilson_ci": [
+       0.5286,
+       0.6046
+      ],
+      "day_bootstrap_ci": [
+       0.507,
+       0.6225
+      ],
+      "chance": 0.502,
+      "avg_excess_in_call_direction": 0.00408,
+      "brier": null
+     },
+     "always_outperform": {
+      "windows": 650,
+      "days": 26,
+      "calls": 650,
+      "coverage": 1.0,
+      "hits": 334,
+      "hit_rate": 0.5138,
+      "wilson_ci": [
+       0.4755,
+       0.5521
+      ],
+      "day_bootstrap_ci": [
+       0.4846,
+       0.5415
+      ],
+      "chance": 0.5138,
+      "avg_excess_in_call_direction": -0.00201,
+      "brier": null
+     }
+    },
+    "comparisons": {
+     "llm_v1 vs momentum": {
+      "difference": -0.0232,
+      "ci": [
+       -0.0701,
+       0.0263
+      ],
+      "significant": false
+     },
+     "llm_v1 vs always_outperform": {
+      "difference": 0.03,
+      "ci": [
+       -0.0317,
+       0.0974
+      ],
+      "significant": false
+     }
+    }
+   }
+  },
+  "30": {
+   "development": {
+    "strategies": {
+     "llm_v1": {
+      "windows": 275,
+      "days": 11,
+      "calls": 134,
+      "coverage": 0.4873,
+      "hits": 88,
+      "hit_rate": 0.6567,
+      "wilson_ci": [
+       0.573,
+       0.7317
+      ],
+      "day_bootstrap_ci": [
+       0.5929,
+       0.7233
+      ],
+      "chance": 0.5072,
+      "avg_excess_in_call_direction": 0.03136,
+      "brier": 0.2497
+     },
+     "momentum": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 177,
+      "hit_rate": 0.6436,
+      "wilson_ci": [
+       0.5854,
+       0.6979
+      ],
+      "day_bootstrap_ci": [
+       0.6,
+       0.6873
+      ],
+      "chance": 0.5064,
+      "avg_excess_in_call_direction": 0.02176,
+      "brier": null
+     },
+     "always_outperform": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 147,
+      "hit_rate": 0.5345,
+      "wilson_ci": [
+       0.4755,
+       0.5926
+      ],
+      "day_bootstrap_ci": [
+       0.4982,
+       0.5782
+      ],
+      "chance": 0.5345,
+      "avg_excess_in_call_direction": -0.01577,
+      "brier": null
+     }
+    },
+    "comparisons": {
+     "llm_v1 vs momentum": {
+      "difference": 0.0131,
+      "ci": [
+       -0.0659,
+       0.0914
+      ],
+      "significant": false
+     },
+     "llm_v1 vs always_outperform": {
+      "difference": 0.1222,
+      "ci": [
+       0.053,
+       0.1982
+      ],
+      "significant": true
+     }
+    }
+   },
+   "all": {
+    "strategies": {
+     "llm_v1": {
+      "windows": 275,
+      "days": 11,
+      "calls": 134,
+      "coverage": 0.4873,
+      "hits": 88,
+      "hit_rate": 0.6567,
+      "wilson_ci": [
+       0.573,
+       0.7317
+      ],
+      "day_bootstrap_ci": [
+       0.5929,
+       0.7233
+      ],
+      "chance": 0.5072,
+      "avg_excess_in_call_direction": 0.03136,
+      "brier": 0.2497
+     },
+     "momentum": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 177,
+      "hit_rate": 0.6436,
+      "wilson_ci": [
+       0.5854,
+       0.6979
+      ],
+      "day_bootstrap_ci": [
+       0.6,
+       0.6873
+      ],
+      "chance": 0.5064,
+      "avg_excess_in_call_direction": 0.02176,
+      "brier": null
+     },
+     "always_outperform": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 147,
+      "hit_rate": 0.5345,
+      "wilson_ci": [
+       0.4755,
+       0.5926
+      ],
+      "day_bootstrap_ci": [
+       0.4982,
+       0.5782
+      ],
+      "chance": 0.5345,
+      "avg_excess_in_call_direction": -0.01577,
+      "brier": null
+     }
+    },
+    "comparisons": {
+     "llm_v1 vs momentum": {
+      "difference": 0.0131,
+      "ci": [
+       -0.0659,
+       0.0914
+      ],
+      "significant": false
+     },
+     "llm_v1 vs always_outperform": {
+      "difference": 0.1222,
+      "ci": [
+       0.053,
+       0.1982
+      ],
+      "significant": true
+     }
+    }
+   }
+  }
+ },
+ "meta": {
+  "generated_at": "2026-12-17T09:31:16+00:00",
+  "model": "gpt-6-luna",
+  "windows": 650,
+  "windows_with_news": 626,
+  "v2_calls": 0,
+  "v2_tokens": {
+   "input": 0,
+   "output": 0
+  },
+  "v2_cost_usd": 0.0,
+  "noise_share": 0.0
+ }
+}
