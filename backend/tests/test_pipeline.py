@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from core.config import Settings
 from core.models import NewsItem, PipelineRun, PriceBar, Signal
 from pipeline import run as pipeline_run
-from pipeline.analyzer.base import Analyzer, SignalResult
+from pipeline import scoring
+from pipeline.analyzer.base import AnalysisContext, Analyzer, SignalResult
 from pipeline.collectors.news import NewsArticle
 from pipeline.collectors.prices import PriceMetrics
 from pipeline.run import Options, final_status, run_pipeline
@@ -26,13 +27,21 @@ class FakeAnalyzer(Analyzer):
     def __init__(self, score: int = 7) -> None:
         self.score = score
         self.calls: list[str] = []
+        self.contexts: list[AnalysisContext | None] = []
 
     @property
     def model_name(self) -> str:
         return "fake-model"
 
-    def analyze(self, ticker: str, metrics: PriceMetrics, news: list[NewsArticle]) -> SignalResult:
+    def analyze(
+        self,
+        ticker: str,
+        metrics: PriceMetrics,
+        news: list[NewsArticle],
+        context: AnalysisContext | None = None,
+    ) -> SignalResult:
         self.calls.append(ticker)
+        self.contexts.append(context)
         return make_result(score=self.score, model="fake-model", sources=[news[0].url])
 
 
@@ -60,8 +69,11 @@ def fake_sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[NewsArticle]
     def fake_news(ticker: str, query: str, **_: object) -> list[NewsArticle]:
         return news_by_ticker[ticker]
 
-    monkeypatch.setattr(pipeline_run, "fetch_history", fake_history)
-    monkeypatch.setattr(pipeline_run, "collect_news", fake_news)
+    monkeypatch.setattr(scoring, "fetch_history", fake_history)
+    monkeypatch.setattr(scoring, "collect_news", fake_news)
+    # Benchmarks and earnings dates would hit yfinance; the features just go without them.
+    monkeypatch.setattr(scoring, "benchmark_closes", lambda *_: None)
+    monkeypatch.setattr(scoring, "earnings_dates", lambda *_: ())
     # No signals are old enough here, but never let evaluate reach yfinance.
     monkeypatch.setattr("pipeline.evaluate.download_closes", lambda *_: {})
     return news_by_ticker
@@ -138,7 +150,10 @@ def test_rerun_same_day_is_idempotent(
 ) -> None:
     run_pipeline(Options(), settings, db_session, FakeAnalyzer(score=7), now=NOW)
     bars_after_first = count(db_session, PriceBar)
-    run_pipeline(Options(), settings, db_session, FakeAnalyzer(score=3), now=NOW)
+    # The run lock refuses a second run for the same trading date unless it is forced.
+    skipped = run_pipeline(Options(), settings, db_session, FakeAnalyzer(score=3), now=NOW)
+    assert skipped.status == "skipped"
+    run_pipeline(Options(force=True), settings, db_session, FakeAnalyzer(score=3), now=NOW)
 
     signals = db_session.scalars(select(Signal)).all()
     assert len(signals) == 2
@@ -155,14 +170,14 @@ def test_one_failing_ticker_gives_partial(
     fake_sources: dict,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real_history = pipeline_run.fetch_history
+    real_history = scoring.fetch_history
 
     def flaky_history(ticker: str) -> pd.DataFrame:
         if ticker == "AAPL":
             raise ConnectionError("yfinance down")
         return real_history(ticker)
 
-    monkeypatch.setattr(pipeline_run, "fetch_history", flaky_history)
+    monkeypatch.setattr(scoring, "fetch_history", flaky_history)
     summary = run_pipeline(Options(), settings, db_session, FakeAnalyzer(), now=NOW)
 
     assert summary.status == "partial"
@@ -176,7 +191,7 @@ def test_all_failing_gives_failed(
     db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        pipeline_run, "fetch_history", lambda _t: (_ for _ in ()).throw(RuntimeError("x"))
+        scoring, "fetch_history", lambda _t: (_ for _ in ()).throw(RuntimeError("x"))
     )
     summary = run_pipeline(Options(), settings, db_session, FakeAnalyzer(), now=NOW)
     assert summary.status == "failed"
@@ -195,7 +210,7 @@ def test_late_run_uses_previous_close_not_intraday_price(
         closes = [100.0] * (len(index) - 1) + [123.0]
         return pd.DataFrame({"Close": closes, "Volume": 1000.0}, index=index)
 
-    monkeypatch.setattr(pipeline_run, "fetch_history", history_with_live_session)
+    monkeypatch.setattr(scoring, "fetch_history", history_with_live_session)
     run_pipeline(Options(tickers=["AAPL"]), settings, db_session, FakeAnalyzer(), now=NOW)
 
     signal = db_session.scalars(select(Signal)).one()
@@ -234,16 +249,21 @@ def test_tickers_subset(db_session: Session, settings: Settings, fake_sources: d
     assert analyzer.calls == ["MSFT"]
 
 
-@pytest.mark.parametrize(
-    ("day", "expected"),
-    [
-        ("2026-11-02T06:00:00+00:00", 72),  # Monday: reaches back to Friday morning
-        ("2026-11-03T06:00:00+00:00", 48),  # Tuesday
-        ("2026-11-06T06:00:00+00:00", 48),  # Friday
-    ],
-)
-def test_news_lookback_widens_on_mondays(day: str, expected: int) -> None:
-    assert pipeline_run.news_lookback_hours(48, datetime.fromisoformat(day)) == expected
+def test_news_window_ends_at_the_price_close(
+    db_session: Session, settings: Settings, fake_sources: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """News published after the close that price_at_signal comes from is look-ahead."""
+    seen: dict[str, object] = {}
+
+    def spy_news(ticker: str, query: str, **kwargs: object) -> list[NewsArticle]:
+        seen.update(kwargs)
+        return fake_sources[ticker]
+
+    monkeypatch.setattr(scoring, "collect_news", spy_news)
+    run_pipeline(Options(tickers=["AAPL"]), settings, db_session, FakeAnalyzer(), now=NOW)
+    # Fake history ends Thursday 2026-10-29: 16:00 New York = 20:00 UTC.
+    assert seen["cutoff"] == datetime(2026, 10, 29, 20, 0, tzinfo=UTC)
+    assert seen["names"] == ["Apple"]
 
 
 def test_main_exits_nonzero_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,40 +1,32 @@
 """Daily pipeline entrypoint.
 
 python -m pipeline.run [--tickers A,B] [--dry-run] [--no-llm] [--evaluate-only] [--embed-only]
+                       [--force]
 """
 
 import argparse
 import json
 import logging
+import os
 import sys
 import warnings
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
-from decimal import Decimal
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
 from core.config import Settings, get_settings
 from core.db import get_sessionmaker
 from core.models import PipelineRun
-from pipeline.analyzer import Analyzer, AnalyzerError, SignalResult, get_analyzer
-from pipeline.collectors.news import collect_news
-from pipeline.collectors.prices import (
-    completed_sessions,
-    compute_metrics,
-    fetch_history,
-    recent_closes,
-)
+from pipeline.analyzer import Analyzer, AnalyzerError, get_analyzer
 from pipeline.embed import embed_pending, pending_news, pending_signals
 from pipeline.embeddings import Embedder, EmbeddingError, OpenAIEmbedder
 from pipeline.evaluate import evaluate_signals
-from pipeline.storage import store_news, upsert_price_bars, upsert_signal
-from pipeline.watchlist import WatchlistEntry, load_watchlist
+from pipeline.runlock import RunAlreadyClaimed, claim_run, finish_run, record_ticker
+from pipeline.scoring import Calibrator, TickerOutcome, score_ticker
+from pipeline.watchlist import load_watchlist
 
 logger = logging.getLogger("pipeline")
-
-NO_NEWS_MODEL = "rule:no-news"
-MAX_ERROR_SUMMARY_CHARS = 4000
 
 
 @dataclass
@@ -44,15 +36,8 @@ class Options:
     no_llm: bool = False
     evaluate_only: bool = False
     embed_only: bool = False
-
-
-@dataclass
-class TickerOutcome:
-    ticker: str
-    last_close: float
-    news_count: int
-    new_news: int
-    result: SignalResult | None = None
+    # Re-run a trading date that already has a run (normally refused by the run lock).
+    force: bool = False
 
 
 @dataclass
@@ -74,79 +59,6 @@ def final_status(processed: int, failed: int) -> str:
     return "partial" if failed else "success"
 
 
-def news_lookback_hours(base_hours: int, now: datetime) -> int:
-    """The news window for this run, widened on Mondays.
-
-    The early-morning weekday run normally looks back over the last trading day. On Monday the
-    base 48 h only reaches Saturday morning, so one extra day brings Friday's news back in.
-    """
-    return base_hours + 24 if now.weekday() == 0 else base_hours
-
-
-def no_news_result() -> SignalResult:
-    """Skip the LLM entirely when there is nothing to read: cheaper and more honest."""
-    return SignalResult(
-        signal="neutral",
-        score=5,
-        risk="medium",
-        confidence=0.0,
-        reasoning="No recent news was found in the lookback window, so no view is taken.",
-        key_factors=[],
-        sources=[],
-        model=NO_NEWS_MODEL,
-    )
-
-
-def process_ticker(
-    entry: WatchlistEntry,
-    *,
-    settings: Settings,
-    session: Session | None,
-    analyzer: Analyzer | None,
-    run_id: int | None,
-    as_of_date: date,
-    now: datetime,
-) -> TickerOutcome:
-    history = completed_sessions(fetch_history(entry.ticker), as_of_date)
-    metrics = compute_metrics(entry.ticker, history)
-    articles = collect_news(
-        entry.ticker,
-        entry.query,
-        lookback_hours=news_lookback_hours(settings.news_lookback_hours, now),
-        max_items=settings.max_news_per_ticker,
-        now=now,
-    )
-
-    new_news = 0
-    if session is not None:
-        new_news = store_news(session, entry.ticker, articles)
-        upsert_price_bars(session, entry.ticker, recent_closes(history))
-
-    outcome = TickerOutcome(
-        ticker=entry.ticker,
-        last_close=metrics.last_close,
-        news_count=len(articles),
-        new_news=new_news,
-    )
-    if analyzer is None:
-        return outcome
-
-    outcome.result = (
-        analyzer.analyze(entry.ticker, metrics, articles) if articles else no_news_result()
-    )
-    if session is not None and run_id is not None:
-        upsert_signal(
-            session,
-            run_id=run_id,
-            ticker=entry.ticker,
-            as_of_date=as_of_date,
-            result=outcome.result,
-            price_at_signal=metrics.last_close,
-            price_date=metrics.last_date,
-        )
-    return outcome
-
-
 def run_pipeline(
     options: Options,
     settings: Settings,
@@ -166,17 +78,37 @@ def run_pipeline(
 
     run: PipelineRun | None = None
     if session is not None:
-        run = PipelineRun(status="running", model=analyzer.model_name if analyzer else None)
-        session.add(run)
-        session.commit()
-        logger.info("run started id=%s", run.id)
+        model = analyzer.model_name if analyzer else None
+        if options.tickers:
+            # Ad-hoc subset runs don't claim the trading date, so they can't block the daily run.
+            run = PipelineRun(status="running", model=model, orchestrator="manual")
+            session.add(run)
+            session.commit()
+        else:
+            try:
+                run = claim_run(
+                    session, as_of_date, orchestrator="github", model=model, force=options.force
+                )
+            except RunAlreadyClaimed as exc:
+                logger.warning("skipping: %s (use --force to re-run)", exc)
+                summary.status = "skipped"
+                return summary
+        logger.info("run started id=%s trading_date=%s", run.id, run.trading_date)
+
+    calibrator = (
+        Calibrator.fit(
+            session, analyzer.prompt_version, as_of_date, settings.calibration_min_samples
+        )
+        if session is not None and analyzer is not None
+        else None
+    )
 
     entries = load_watchlist(settings.watchlist_path, settings.max_tickers_per_run, options.tickers)
     logger.info("watchlist loaded tickers=%d", len(entries))
 
     for entry in entries:
         try:
-            outcome = process_ticker(
+            outcome = score_ticker(
                 entry,
                 settings=settings,
                 session=session,
@@ -184,12 +116,30 @@ def run_pipeline(
                 run_id=run.id if run else None,
                 as_of_date=as_of_date,
                 now=now,
+                calibrator=calibrator,
             )
-            if session is not None:
+            if session is not None and run is not None:
+                record_ticker(
+                    session,
+                    run.id,
+                    entry.ticker,
+                    ok=True,
+                    input_tokens=outcome.result.input_tokens if outcome.result else 0,
+                    output_tokens=outcome.result.output_tokens if outcome.result else 0,
+                )
                 session.commit()
         except Exception as exc:
             if session is not None:
                 session.rollback()
+                if run is not None:
+                    record_ticker(
+                        session,
+                        run.id,
+                        entry.ticker,
+                        ok=False,
+                        error=f"{type(exc).__name__}: {exc}",
+                    )
+                    session.commit()
             summary.failed += 1
             summary.errors.append(f"{entry.ticker}: {type(exc).__name__}: {exc}")
             # Full traceback only with LOG_LEVEL=DEBUG; the one-line error is enough day to day.
@@ -208,13 +158,14 @@ def run_pipeline(
             summary.input_tokens += outcome.result.input_tokens
             summary.output_tokens += outcome.result.output_tokens
         logger.info(
-            "ticker done ticker=%s close=%.2f news=%d new_news=%d signal=%s score=%s",
+            "ticker done ticker=%s close=%.2f news=%d new_news=%d signal=%s relative=%s p7=%s",
             entry.ticker,
             outcome.last_close,
             outcome.news_count,
             outcome.new_news,
             outcome.result.signal if outcome.result else "-",
-            outcome.result.score if outcome.result else "-",
+            outcome.result.relative_signal if outcome.result else "-",
+            outcome.result.p_outperform_7d if outcome.result else "-",
         )
 
     if session is not None and embedder is not None:
@@ -242,16 +193,16 @@ def run_pipeline(
     ) + settings.estimate_embedding_cost_usd(summary.embedding_tokens)
 
     if session is not None and run is not None:
-        run.finished_at = datetime.now(UTC)
-        run.status = summary.status
-        run.tickers_processed = summary.processed
-        run.tickers_failed = summary.failed
-        run.input_tokens = summary.input_tokens
-        run.output_tokens = summary.output_tokens
-        run.embedding_tokens = summary.embedding_tokens
-        run.est_cost_usd = Decimal(str(round(summary.est_cost_usd, 6)))
-        run.error_summary = "\n".join(summary.errors)[:MAX_ERROR_SUMMARY_CHARS] or None
-        session.commit()
+        run.tickers_processed, run.tickers_failed = summary.processed, summary.failed
+        run.input_tokens, run.output_tokens = summary.input_tokens, summary.output_tokens
+        finish_run(
+            session,
+            run,
+            status=summary.status,
+            est_cost_usd=summary.est_cost_usd,
+            embedding_tokens=summary.embedding_tokens,
+            errors=summary.errors,
+        )
 
     logger.info(
         "run finished status=%s processed=%d failed=%d input_tokens=%d output_tokens=%d "
@@ -314,6 +265,9 @@ def parse_args(argv: list[str] | None) -> Options:
     parser.add_argument(
         "--embed-only", action="store_true", help="Only embed news and signals without vectors"
     )
+    parser.add_argument(
+        "--force", action="store_true", help="Run even if today's trading date already has a run"
+    )
     args = parser.parse_args(argv)
     return Options(
         tickers=args.tickers.split(",") if args.tickers else None,
@@ -321,6 +275,7 @@ def parse_args(argv: list[str] | None) -> Options:
         no_llm=args.no_llm,
         evaluate_only=args.evaluate_only,
         embed_only=args.embed_only,
+        force=args.force,
     )
 
 
@@ -364,6 +319,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if options.embed_only:
         return run_embed_only(settings, options.dry_run)
+
+    # ORCHESTRATOR=n8n: the GitHub schedule stands down (a manual --force run still works).
+    if (
+        settings.orchestrator == "n8n"
+        and os.environ.get("GITHUB_ACTIONS") == "true"
+        and not options.force
+        and not options.tickers
+    ):
+        logger.info("ORCHESTRATOR=n8n: the daily run is scheduled by n8n, nothing to do here")
+        return 0
 
     if options.evaluate_only:
         with get_sessionmaker()() as session:
