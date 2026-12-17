@@ -1,5 +1,5 @@
 from core.config import Settings
-from pipeline.analyzer.base import Analyzer, AnalyzerError, SignalResult
+from pipeline.analyzer.base import AnalysisContext, Analyzer, AnalyzerError, SignalResult
 
 
 def get_analyzer(settings: Settings) -> Analyzer:
@@ -11,4 +11,4 @@ def get_analyzer(settings: Settings) -> Analyzer:
     raise AnalyzerError(f"Unknown ANALYZER_PROVIDER: {settings.analyzer_provider!r}")
 
 
-__all__ = ["Analyzer", "AnalyzerError", "SignalResult", "get_analyzer"]
+__all__ = ["AnalysisContext", "Analyzer", "AnalyzerError", "SignalResult", "get_analyzer"]

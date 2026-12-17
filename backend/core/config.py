@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -48,6 +49,13 @@ class Settings(BaseSettings):
     # Only for reasoning models (e.g. "none" or "low"); leave empty for other models.
     openai_reasoning_effort: str = ""
     llm_max_output_tokens: int = Field(default=400, gt=0)
+    # Prompt v2 assesses each news item and predicts the return relative to SPY; v1 is the
+    # original absolute-direction prompt. Every signal stores which one made it.
+    analyzer_prompt_version: Literal["v1", "v2"] = "v2"
+    llm_max_output_tokens_v2: int = Field(default=900, gt=0)
+    # Walk-forward calibration needs this many matured, evaluated signals of the same prompt
+    # version before it replaces the raw probability.
+    calibration_min_samples: int = Field(default=50, ge=10)
     openai_price_input_per_1m: float = Field(default=0.0, ge=0)
     openai_price_output_per_1m: float = Field(default=0.0, ge=0)
 
@@ -73,6 +81,13 @@ class Settings(BaseSettings):
 
     # API
     cors_origins: str = "http://localhost:5173"
+    # Bearer token for the /internal endpoints an orchestrator (n8n) calls. Empty = those
+    # endpoints are disabled (503), so they are never open by accident.
+    internal_api_token: SecretStr = SecretStr("")
+
+    # Who runs the daily pipeline: "github" (GitHub Actions cron) or "n8n". The run lock makes
+    # a double run harmless either way; this flag only decides which one is scheduled.
+    orchestrator: Literal["github", "n8n"] = "github"
 
     log_level: str = "INFO"
 

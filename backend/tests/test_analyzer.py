@@ -14,7 +14,12 @@ from tests.factories import make_article, make_metrics, make_result
 
 
 def settings(**overrides: object) -> Settings:
-    values: dict[str, object] = {"openai_model": "test-model", "openai_api_key": "sk-test"}
+    values: dict[str, object] = {
+        "openai_model": "test-model",
+        "openai_api_key": "sk-test",
+        # The legacy prompt; v2 has its own tests in test_analyzer_v2.py.
+        "analyzer_prompt_version": "v1",
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 
@@ -144,7 +149,7 @@ def test_openai_analyzer_wraps_truncated_json() -> None:
     client = MagicMock()
     client.responses.parse.side_effect = truncated
     analyzer = OpenAIAnalyzer(settings(), client=client)
-    with pytest.raises(AnalyzerError, match="LLM_MAX_OUTPUT_TOKENS"):
+    with pytest.raises(AnalyzerError, match="output cap"):
         analyzer.analyze("AAPL", make_metrics(), [make_article(1)])
 
 
