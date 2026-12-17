@@ -9,6 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.ask import router as ask_router
+from app.api.internal import router as internal_router
 from app.api.routes import router
 from core.config import get_settings
 
@@ -42,7 +43,13 @@ async def add_cache_headers(
 ) -> Response:
     """Data changes once a day, so let browsers and CDNs reuse successful reads briefly."""
     response = await call_next(request)
-    if request.method == "GET" and response.status_code == 200 and request.url.path != "/health":
+    path = request.url.path
+    if (
+        request.method == "GET"
+        and response.status_code == 200
+        and path != "/health"
+        and not path.startswith("/internal")
+    ):
         response.headers.setdefault("Cache-Control", f"public, max-age={CACHE_MAX_AGE_SECONDS}")
     return response
 
@@ -64,6 +71,8 @@ def create_app() -> FastAPI:
     )
     app.include_router(router)
     app.include_router(ask_router)
+    # Bearer-token protected, for the n8n orchestrator; disabled without INTERNAL_API_TOKEN.
+    app.include_router(internal_router)
 
     @app.get("/", include_in_schema=False)
     def root() -> dict[str, str]:

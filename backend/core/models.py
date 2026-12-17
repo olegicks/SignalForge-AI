@@ -24,6 +24,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 RUN_STATUSES = ("running", "success", "partial", "failed")
 SIGNAL_TYPES = ("bullish", "bearish", "neutral")
 RISK_LEVELS = ("low", "medium", "high")
+RELATIVE_SIGNALS = ("outperform", "underperform", "neutral")
 
 
 def _in_check(column: str, values: tuple[str, ...]) -> str:
@@ -51,8 +52,27 @@ class PipelineRun(Base):
     embedding_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     model: Mapped[str | None] = mapped_column(String(100))
     error_summary: Mapped[str | None] = mapped_column(Text)
+    # One run per trading date (partial unique index, migration 0006); None for ad-hoc runs.
+    trading_date: Mapped[date | None] = mapped_column(Date)
+    orchestrator: Mapped[str] = mapped_column(String(16), default="github", server_default="github")
 
     signals: Mapped[list["Signal"]] = relationship(back_populates="run")
+
+
+class RunTicker(Base):
+    """One ticker's result within a run; retries overwrite it, so nothing is counted twice."""
+
+    __tablename__ = "run_tickers"
+
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    ticker: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class NewsItem(Base):
@@ -76,6 +96,10 @@ class Signal(Base):
         CheckConstraint(_in_check("risk", RISK_LEVELS), name="ck_signal_risk"),
         CheckConstraint("score BETWEEN 1 AND 10", name="ck_signal_score"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="ck_signal_confidence"),
+        CheckConstraint(
+            "relative_signal IS NULL OR " + _in_check("relative_signal", RELATIVE_SIGNALS),
+            name="ck_signal_relative",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -94,6 +118,20 @@ class Signal(Base):
     price_date: Mapped[date | None] = mapped_column(Date)
     model: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # Versions, so the track record can be split by strategy (migration 0006).
+    strategy: Mapped[str] = mapped_column(String(32), default="llm_v1", server_default="llm_v1")
+    prompt_version: Mapped[str] = mapped_column(String(16), default="v1", server_default="v1")
+    feature_version: Mapped[str] = mapped_column(String(16), default="f1", server_default="f1")
+    # Market-relative prediction: direction of the return in excess of SPY, and the model's
+    # probability of outperforming; calibrated walk-forward where enough history exists.
+    relative_signal: Mapped[str | None] = mapped_column(String(16))
+    p_outperform_7d: Mapped[float | None] = mapped_column(Float)
+    p_outperform_30d: Mapped[float | None] = mapped_column(Float)
+    p_calibrated_7d: Mapped[float | None] = mapped_column(Float)
+    p_calibrated_30d: Mapped[float | None] = mapped_column(Float)
+    features: Mapped[dict | None] = mapped_column(JSONB)
+    news_assessment: Mapped[list | None] = mapped_column(JSONB)
 
     # Outcomes, filled in later by pipeline.evaluate
     price_7d: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
@@ -167,3 +205,17 @@ class AskRequest(Base):
     input_tokens: Mapped[int] = mapped_column(Integer)
     output_tokens: Mapped[int] = mapped_column(Integer)
     est_cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+
+
+class SignalNews(Base):
+    """Which stored news items a signal was given, and the number each had in the prompt."""
+
+    __tablename__ = "signal_news"
+
+    signal_id: Mapped[int] = mapped_column(
+        ForeignKey("signals.id", ondelete="CASCADE"), primary_key=True
+    )
+    news_item_id: Mapped[int] = mapped_column(
+        ForeignKey("news_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(Integer)

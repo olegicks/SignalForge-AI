@@ -50,6 +50,12 @@ class SignalOut(ORMModel):
     price_30d: float | None
     return_30d: float | None
     price_date: date | None
+    strategy: str = "llm_v1"
+    prompt_version: str = "v1"
+    relative_signal: str | None = None
+    p_outperform_7d: float | None = None
+    p_outperform_30d: float | None = None
+    p_calibrated_7d: float | None = None
     benchmark_return_7d: float | None
     benchmark_return_30d: float | None
     evaluated_7d_at: datetime | None
@@ -128,6 +134,51 @@ class HorizonStats(BaseModel):
     by_confidence: list[ConfidenceBucketStats]
 
 
+class ReliabilityBinOut(BaseModel):
+    low: float
+    high: float
+    count: int
+    mean_p: float | None
+    hit_rate: float | None
+
+
+class RelativeHorizonStats(BaseModel):
+    """Calls on the return in excess of SPY (the primary metric), with honest baselines."""
+
+    horizon_days: int
+    evaluated: int
+    calls: int = Field(description="Signals that made an outperform/underperform call")
+    coverage: float | None = Field(description="Share of signals that made a call")
+    hits: int
+    hit_rate: float | None
+    hit_rate_ci: list[float] | None
+    expected_hit_rate: float | None = Field(description="Random calls with the same mix")
+    always_outperform_hit_rate: float | None
+    momentum_on_calls: float | None = Field(
+        description="The momentum baseline's hit rate on the same signals the strategy called"
+    )
+    momentum_on_calls_n: int
+    momentum_all: float | None
+    momentum_all_ci: list[float] | None
+    momentum_all_n: int
+    avg_excess_on_calls: float | None = Field(
+        description="Average excess return in the called direction"
+    )
+    brier_raw: float | None
+    brier_calibrated: float | None
+    calibrated_share: float | None
+    reliability: list[ReliabilityBinOut]
+
+
+class VersionStats(BaseModel):
+    strategy: str
+    prompt_version: str
+    signals: int
+    first_date: date | None
+    last_date: date | None
+    horizons: list[RelativeHorizonStats]
+
+
 class EvaluatedSignalOut(SignalOut):
     # True when a newer signal measures the same price window; it is left out of the stats.
     overlaps_newer: bool = False
@@ -138,6 +189,8 @@ class TrackRecordOut(BaseModel):
     # Signals left out because a newer one covers the same price window (e.g. weekend runs).
     overlapping_excluded: int
     horizons: list[HorizonStats]
+    # Primary metric: market-relative calls, per strategy version.
+    versions: list[VersionStats] = []
     recent_evaluated: list[EvaluatedSignalOut]
 
 

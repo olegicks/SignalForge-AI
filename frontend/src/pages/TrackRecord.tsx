@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { AsyncState } from '../components/AsyncState'
 import { HitMark, SignalBadge } from '../components/Badges'
+import { VersionStats } from '../components/VersionStats'
 import type { HorizonStats, SignalType, TrackRecord as TrackRecordData } from '../lib/api'
 import { isHit, pct, price, rate, shortDate } from '../lib/format'
 import { useApi } from '../lib/useApi'
@@ -180,6 +181,13 @@ function Content({ data }: { data: TrackRecordData }) {
             ` ${data.overlapping_excluded} are left out of the numbers because a newer signal measures the same price window (for example a weekend run and the following Monday).`}
         </p>
       </div>
+      <VersionStats versions={data.versions ?? []} />
+      <h2 className="section-title">Absolute direction (the original metric)</h2>
+      <p className="muted small">
+        Kept for continuity: did the price go up after a bullish signal, down after a bearish one?
+        In a falling or rising market this mostly measures the market, which is why the
+        market-relative numbers above are the primary metric.
+      </p>
       <div className="grid-2">
         {data.horizons.map((h) => (
           <HitRateCard key={h.horizon_days} stats={h} />

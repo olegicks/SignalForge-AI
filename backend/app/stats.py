@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-from app.schemas import ConfidenceBucketStats, HorizonStats, SignalTypeStats
+from app.schemas import (
+    ConfidenceBucketStats,
+    HorizonStats,
+    RelativeHorizonStats,
+    ReliabilityBinOut,
+    SignalTypeStats,
+)
+from pipeline.calibration import brier_score, reliability_table, v1_probability
 
 SIGNAL_TYPES = ("bullish", "bearish", "neutral")
 # (label, lower bound inclusive, upper bound exclusive); the last bucket includes 1.0.
@@ -144,4 +151,109 @@ def horizon_stats(horizon_days: int, outcomes: list[Outcome]) -> HorizonStats:
         avg_benchmark_return=_mean([o.benchmark for o in outcomes if o.benchmark is not None]),
         by_signal=by_signal,
         by_confidence=by_confidence,
+    )
+
+
+# --- Market-relative track record, split by strategy version ----------------------------------
+
+
+@dataclass(frozen=True)
+class RelativeOutcome:
+    """One evaluated signal, seen as a call on the return in excess of SPY."""
+
+    call: str  # outperform / underperform / neutral
+    p: float  # probability of outperforming, as stated (or read from v1's direction)
+    p_calibrated: float | None  # walk-forward calibrated, when enough history existed
+    excess: float  # stock return minus SPY return over the same window
+    momentum: str | None  # the momentum baseline's call (sign of the 30-day relative return)
+
+
+def relative_call_hit(call: str, excess: float) -> bool | None:
+    if call == "outperform":
+        return excess > 0
+    if call == "underperform":
+        return excess < 0
+    return None
+
+
+def relative_horizon_stats(
+    horizon_days: int, outcomes: list[RelativeOutcome]
+) -> RelativeHorizonStats:
+    calls = [o for o in outcomes if o.call != "neutral"]
+    hits = sum(1 for o in calls if relative_call_hit(o.call, o.excess))
+    share_up = _rate(sum(1 for o in outcomes if o.excess > 0), len(outcomes))
+    share_down = _rate(sum(1 for o in outcomes if o.excess < 0), len(outcomes))
+    chance = {"outperform": share_up, "underperform": share_down}
+    expected = round(sum(chance[o.call] or 0.0 for o in calls) / len(calls), 4) if calls else None
+
+    # The momentum baseline judged on exactly the signals the strategy made a call on, so the
+    # comparison is like for like.
+    with_momentum = [o for o in calls if o.momentum is not None]
+    momentum_hits = sum(1 for o in with_momentum if relative_call_hit(o.momentum or "", o.excess))
+    # And over every evaluated signal, where momentum always makes a call.
+    all_momentum = [o for o in outcomes if o.momentum is not None]
+    all_momentum_hits = sum(
+        1 for o in all_momentum if relative_call_hit(o.momentum or "", o.excess)
+    )
+
+    ys = [o.excess > 0 for o in outcomes]
+    raw_p = [o.p for o in outcomes]
+    cal_p = [o.p_calibrated if o.p_calibrated is not None else o.p for o in outcomes]
+    reliability = reliability_table(cal_p, ys)
+    return RelativeHorizonStats(
+        horizon_days=horizon_days,
+        evaluated=len(outcomes),
+        calls=len(calls),
+        coverage=_rate(len(calls), len(outcomes)),
+        hits=hits,
+        hit_rate=_rate(hits, len(calls)),
+        hit_rate_ci=wilson_interval(hits, len(calls)),
+        expected_hit_rate=expected,
+        always_outperform_hit_rate=share_up,
+        momentum_on_calls=_rate(momentum_hits, len(with_momentum)),
+        momentum_on_calls_n=len(with_momentum),
+        momentum_all=_rate(all_momentum_hits, len(all_momentum)),
+        momentum_all_ci=wilson_interval(all_momentum_hits, len(all_momentum)),
+        momentum_all_n=len(all_momentum),
+        avg_excess_on_calls=_mean(
+            [o.excess if o.call == "outperform" else -o.excess for o in calls]
+        ),
+        brier_raw=brier_score(raw_p, ys),
+        brier_calibrated=brier_score(cal_p, ys),
+        calibrated_share=_rate(
+            sum(1 for o in outcomes if o.p_calibrated is not None), len(outcomes)
+        ),
+        reliability=[ReliabilityBinOut(**vars(b)) for b in reliability],
+    )
+
+
+ABSOLUTE_TO_RELATIVE = {"bullish": "outperform", "bearish": "underperform", "neutral": "neutral"}
+
+
+def relative_outcome(signal: object, horizon_days: int) -> RelativeOutcome | None:
+    """Read a stored signal as a relative call; None while its outcome is unknown.
+
+    Prompt v2 states the relative call and probability directly. Prompt v1 only had an
+    absolute direction, so its call and probability are read from that (bullish = outperform),
+    which is how its numbers can sit next to v2's on the same metric.
+    """
+    ret = getattr(signal, f"return_{horizon_days}d")
+    bench = getattr(signal, f"benchmark_return_{horizon_days}d")
+    if ret is None or bench is None:
+        return None
+    p = getattr(signal, f"p_outperform_{horizon_days}d")
+    call = signal.relative_signal
+    if p is None or call is None:
+        call = ABSOLUTE_TO_RELATIVE[signal.signal]
+        p = v1_probability(signal.signal, signal.confidence)
+    rel_30d = (signal.features or {}).get("rel_spy_30d")
+    momentum = None
+    if rel_30d:
+        momentum = "outperform" if rel_30d > 0 else "underperform"
+    return RelativeOutcome(
+        call=call,
+        p=p,
+        p_calibrated=getattr(signal, f"p_calibrated_{horizon_days}d"),
+        excess=ret - bench,
+        momentum=momentum,
     )

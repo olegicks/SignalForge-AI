@@ -137,6 +137,14 @@ function SignalsTable({ latest }: { latest: LatestSignals }) {
                   {s.previous_signal && s.previous_signal !== s.signal && (
                     <div className="was small muted">was {s.previous_signal}</div>
                   )}
+                  {s.p_outperform_7d != null && (
+                    <div
+                      className="was small muted"
+                      title="Model's probability of beating SPY over 7 days (prompt v2)"
+                    >
+                      {rate(s.p_outperform_7d)} to beat SPY
+                    </div>
+                  )}
                 </td>
                 <td>
                   <span className="score-cell">

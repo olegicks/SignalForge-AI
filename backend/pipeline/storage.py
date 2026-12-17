@@ -57,8 +57,13 @@ def upsert_signal(
     result: SignalResult,
     price_at_signal: float,
     price_date: date | None = None,
+    extra: dict | None = None,
 ) -> int:
-    """Create or replace the signal for (ticker, as_of_date). Returns the signal id."""
+    """Create or replace the signal for (ticker, as_of_date). Returns the signal id.
+
+    `extra` holds further columns (versions, relative prediction, features); a re-run of the
+    same day overwrites them along with everything else.
+    """
     values = {
         "run_id": run_id,
         "ticker": ticker,
@@ -73,6 +78,7 @@ def upsert_signal(
         "price_at_signal": Decimal(str(price_at_signal)),
         "price_date": price_date,
         "model": result.model,
+        **(extra or {}),
     }
     stmt = insert(Signal).values(values)
     update_columns = {k: stmt.excluded[k] for k in values if k not in ("ticker", "as_of_date")}

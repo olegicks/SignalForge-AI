@@ -26,3 +26,6 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Offline evaluation cache (model answers for the replay)
+backend/evaluation/.cache/

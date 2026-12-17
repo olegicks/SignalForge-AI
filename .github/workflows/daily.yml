@@ -21,6 +21,10 @@ permissions:
 
 jobs:
   run:
+    # ORCHESTRATOR (repository variable): "github" (default) keeps this schedule; "n8n" hands
+    # the daily run to n8n and this scheduled job stands down. A manual run always works, and
+    # the run lock (one run per trading date) makes an overlap harmless either way.
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.ORCHESTRATOR || 'github') == 'github' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -39,6 +43,10 @@ jobs:
       OPENAI_EMBEDDING_MODEL: ${{ vars.OPENAI_EMBEDDING_MODEL || secrets.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small' }}
       EMBEDDING_DIM: ${{ vars.EMBEDDING_DIM || secrets.EMBEDDING_DIM }}
       OPENAI_EMBEDDING_PRICE_PER_1M: ${{ vars.OPENAI_EMBEDDING_PRICE_PER_1M || secrets.OPENAI_EMBEDDING_PRICE_PER_1M || '0.02' }}
+      # Prompt version for new signals (v2 = market-relative probabilities; v1 = original).
+      ANALYZER_PROMPT_VERSION: ${{ vars.ANALYZER_PROMPT_VERSION || 'v2' }}
+      # The pipeline itself also stands down under ORCHESTRATOR=n8n unless run manually.
+      ORCHESTRATOR: ${{ github.event_name == 'workflow_dispatch' && 'github' || vars.ORCHESTRATOR || 'github' }}
     steps:
       - uses: actions/checkout@v5
 

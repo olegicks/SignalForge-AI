@@ -906,3 +906,40 @@ path.price-line,
   font-size: 0.7rem;
   text-transform: none;
 }
+
+/* Track record: per-version, market-relative block */
+.section-title {
+  font-size: 1.05rem;
+  margin: 8px 0 0;
+}
+.versions {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.version {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.version-horizon {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.small-hero {
+  font-size: 2rem;
+}
+.verdict {
+  font-weight: 600;
+}
+.reliability summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.reliability .table {
+  margin-top: 6px;
+}

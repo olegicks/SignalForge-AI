@@ -4,10 +4,11 @@ import calendar
 import logging
 import re
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from typing import Any
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 import feedparser
 import yfinance as yf
@@ -18,6 +19,10 @@ from pipeline.retry import network_retry
 logger = logging.getLogger(__name__)
 
 TITLE_SIMILARITY_THRESHOLD = 0.9
+# Headlines sharing this share of their words are the same story from different outlets.
+TITLE_WORD_OVERLAP_THRESHOLD = 0.8
+US_MARKET_CLOSE = time(16, 0)
+US_MARKET_TZ = ZoneInfo("America/New_York")
 YAHOO_NEWS_COUNT = 20
 GOOGLE_NEWS_URL = (
     "https://news.google.com/rss/search?q={query}+when:{days}d&hl=en-US&gl=US&ceid=US:en"
@@ -112,12 +117,65 @@ def filter_recent(
     return [a for a in articles if cutoff <= a.published_at <= now + timedelta(minutes=5)]
 
 
+def price_as_of(price_date: date) -> datetime:
+    """When the close used as price_at_signal was set: 16:00 New York time, in UTC.
+
+    Outcomes are measured from this close, so news published after it is already part of the
+    measured move: using it would be look-ahead.
+    """
+    return datetime.combine(price_date, US_MARKET_CLOSE, tzinfo=US_MARKET_TZ).astimezone(UTC)
+
+
+def filter_before(
+    articles: list[NewsArticle], cutoff: datetime, lookback_hours: int
+) -> list[NewsArticle]:
+    """News published in the `lookback_hours` up to and including `cutoff`."""
+    start = cutoff - timedelta(hours=lookback_hours)
+    return [a for a in articles if start < a.published_at <= cutoff]
+
+
+def _name_pattern(name: str) -> re.Pattern[str]:
+    # Whole-word match that also works for names with punctuation such as "J&J".
+    return re.compile(rf"(?<![\w&]){re.escape(name)}(?![\w&])", re.IGNORECASE)
+
+
+def _ticker_pattern(ticker: str) -> re.Pattern[str]:
+    """Ticker mentions. Short tickers (V, KO, UL) collide with ordinary words, so they only
+    count in market notation such as "$V", "(V)" or "NYSE: V"."""
+    t = re.escape(ticker)
+    if len(ticker) >= 3:
+        return re.compile(rf"(?<![A-Za-z]){t}(?![A-Za-z])")
+    return re.compile(rf"(\${t}\b|\({t}\)|(NYSE|NASDAQ|Nasdaq)\s*:\s*{t}\b)")
+
+
+def is_relevant(article: NewsArticle, ticker: str, names: list[str]) -> bool:
+    """Is the headline (or summary) about this company at all?"""
+    text_value = f"{article.title} {article.summary or ''}"
+    if _ticker_pattern(ticker).search(text_value):
+        return True
+    return any(_name_pattern(name).search(text_value) for name in names if name.strip())
+
+
 def _normalize_url(url: str) -> str:
     return url.strip().split("#")[0].rstrip("/").lower()
 
 
 def _normalize_title(title: str) -> str:
     return re.sub(r"[^a-z0-9 ]", "", title.lower()).strip()
+
+
+def _word_overlap(a: str, b: str) -> float:
+    words_a, words_b = set(a.split()), set(b.split())
+    if not words_a or not words_b:
+        return 0.0
+    return len(words_a & words_b) / min(len(words_a), len(words_b))
+
+
+def _same_story(a: str, b: str) -> bool:
+    return (
+        SequenceMatcher(None, a, b).ratio() >= TITLE_SIMILARITY_THRESHOLD
+        or _word_overlap(a, b) >= TITLE_WORD_OVERLAP_THRESHOLD
+    )
 
 
 def dedupe(articles: list[NewsArticle]) -> list[NewsArticle]:
@@ -130,15 +188,44 @@ def dedupe(articles: list[NewsArticle]) -> list[NewsArticle]:
         title = _normalize_title(article.title)
         if url in seen_urls:
             continue
-        if any(
-            SequenceMatcher(None, title, other).ratio() >= TITLE_SIMILARITY_THRESHOLD
-            for other in kept_titles
-        ):
+        if any(_same_story(title, other) for other in kept_titles):
             continue
         seen_urls.add(url)
         kept_titles.append(title)
         kept.append(article)
     return kept
+
+
+def select_news(
+    articles: list[NewsArticle],
+    *,
+    ticker: str,
+    lookback_hours: int,
+    max_items: int,
+    now: datetime,
+    cutoff: datetime | None = None,
+    names: list[str] | None = None,
+) -> list[NewsArticle]:
+    """Time window, relevance, near-duplicate removal and the cap, in that order.
+
+    With `cutoff` (the price close the signal is measured from) only news published before it
+    is kept; without it, the window ends now (the original behaviour).
+    """
+    if cutoff is not None:
+        window = filter_before(articles, cutoff, lookback_hours)
+    else:
+        window = filter_recent(articles, now, lookback_hours)
+    relevant = [a for a in window if is_relevant(a, ticker, names)] if names else window
+    selected = dedupe(relevant)[:max_items]
+    logger.debug(
+        "news %s: fetched=%d in_window=%d relevant=%d selected=%d",
+        ticker,
+        len(articles),
+        len(window),
+        len(relevant),
+        len(selected),
+    )
+    return selected
 
 
 def collect_news(
@@ -148,18 +235,34 @@ def collect_news(
     lookback_hours: int,
     max_items: int,
     now: datetime | None = None,
+    cutoff: datetime | None = None,
+    names: list[str] | None = None,
+    extra: list[NewsArticle] | None = None,
 ) -> list[NewsArticle]:
-    """Merge both sources. One source failing is logged and does not stop the other."""
+    """Merge both sources (plus `extra`, e.g. items an orchestrator already fetched) and select.
+
+    One source failing is logged and does not stop the other.
+    """
     now = now or datetime.now(UTC)
-    articles: list[NewsArticle] = []
+    # Google's `when:` window counts back from now, so it must reach the start of the window.
+    window_start = (cutoff or now) - timedelta(hours=lookback_hours)
+    google_hours = max(lookback_hours, int((now - window_start).total_seconds() // 3600) + 1)
+    articles: list[NewsArticle] = list(extra or [])
     for name, fetch in (
         ("yahoo", lambda: fetch_yahoo_news(ticker)),
-        ("google", lambda: fetch_google_news(query, lookback_hours)),
+        ("google", lambda: fetch_google_news(query, google_hours)),
     ):
         try:
             articles.extend(fetch())
         except Exception as exc:
             logger.warning("News source %s failed for %s: %s", name, ticker, exc)
 
-    recent = dedupe(filter_recent(articles, now, lookback_hours))
-    return recent[:max_items]
+    return select_news(
+        articles,
+        ticker=ticker,
+        lookback_hours=lookback_hours,
+        max_items=max_items,
+        now=now,
+        cutoff=cutoff,
+        names=names,
+    )

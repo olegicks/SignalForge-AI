@@ -51,10 +51,11 @@ It runs entirely on free tiers. A full daily run of 25 tickers costs about **$0.
 | 📈 **Honest track record** | Each signal is scored against the first real close 7 and 30 days later, **and against SPY over the same days**. Hit rates are shown next to an "always bullish" baseline and broken down by confidence bucket. |
 | 💬 **Ask the news (RAG)** | Ask a question and get an answer built only from stored news and signals: pgvector retrieval, numbered sources with similarity scores, and an honest "not enough data" when the evidence isn't there. |
 | 🔁 **Day-over-day view** | The overview shows how each score moved since the previous signal (▲2, ▼1, "was bearish") and filters by signal type. |
-| ⏰ **Runs itself** | A GitHub Actions cron job every weekday at 05:17 UTC. It applies migrations, then runs the pipeline. |
+| ⏰ **Runs itself** | Orchestrated by GitHub Actions or a self-hosted **n8n** workflow (`ORCHESTRATOR`), with one run per trading date guaranteed by a database lock, so the two can never double-write. |
 | 🧱 **Fails gracefully** | Each ticker is isolated. Network calls retry with backoff. A run ends as `success`, `partial` or `failed`. |
 | 💸 **Cost-aware** | Token usage and the estimated cost of every run are logged and shown on the dashboard. Tickers with no news skip the LLM. |
-| ✅ **Tested** | 132 pytest tests against a real Postgres, with yfinance, RSS and OpenAI mocked. CI runs ruff, pytest and the frontend build. |
+| 🔬 **Honest evaluation** | An offline walk-forward replay compares strategy versions against chance, always-outperform and a momentum baseline, with day-clustered confidence intervals ([docs/evaluation.md](docs/evaluation.md)). |
+| ✅ **Tested** | 180 pytest tests against a real Postgres, with yfinance, RSS and OpenAI mocked. CI runs ruff, pytest and the frontend build. |
 
 ## How it works
 
@@ -78,9 +79,9 @@ flowchart LR
 1. **Start a run.** A `pipeline_runs` row is created with status `running`.
 2. **Load the watchlist.** `backend/watchlist.yaml` is read: US tech, European large caps through their US listings, and some non-tech names, capped by `MAX_TICKERS_PER_RUN`.
 3. **For each ticker:**
-   - **Prices** (yfinance, retried with backoff): last close, change over 1, 5 and 30 days, and volume compared with the 20-day average. About 90 days of closes are kept for the chart.
-   - **News**: Yahoo Finance and Google News RSS are merged. Only items from the last `NEWS_LOOKBACK_HOURS` are kept (24 hours more on Mondays, so Friday's news isn't skipped over the weekend), duplicates are removed by URL and by near-identical headline, and at most `MAX_NEWS_PER_TICKER` items remain.
-   - **Analyze**: the model gets the ticker, our price metrics and the **numbered** news items (title, summary cut to about 300 characters, source, date). It returns a structured signal and cites news by item number, which the code maps back to URLs. If there is no news at all, the LLM is skipped and a neutral, zero-confidence signal is saved.
+   - **Prices and features** (yfinance, retried with backoff), from completed sessions only: 1/5/30-day returns, returns relative to SPY and a sector ETF, 20-day volatility, a volume z-score, distance from the 20/50-day averages, and days to/since earnings. All computed in code; the model never supplies numbers. About 90 days of closes are kept for the chart.
+   - **News**: Yahoo Finance and Google News RSS (plus any items the orchestrator fetched) are merged. Only items published **before the close the outcome is measured from** are kept (newer news would be look-ahead), only items naming the company, an alias or its ticker, near-duplicates are dropped, at most `MAX_NEWS_PER_TICKER` remain, and the signal records exactly which items it was given.
+   - **Analyze** (prompt v2): the model classifies every numbered item (event type, new vs already priced in, impact), then gives the direction of the return **in excess of SPY** and a probability of outperforming over 7 and 30 days, citing items by number. Neutral only when the evidence is balanced. The probability is calibrated walk-forward once enough outcomes have matured. With no relevant news the model is skipped.
    - **Validate**: `score` is clamped to 1–10 and `confidence` to 0–1, unknown sources are dropped, lists are trimmed.
    - **Save**: the signal is upserted on (`ticker`, `as_of_date`), so re-running on the same day never creates duplicates.
 4. **Embed**: news items and signal explanations without a vector are embedded in batches for "Ask the news" (signals again if a re-run changed their text). Tokens and cost are logged; a failure here never fails the run.
@@ -144,21 +145,74 @@ Read-only except `POST /ask`. Interactive docs: [`/docs`](https://signalforge-ap
 
 ## Results so far
 
-The first 7-day results, as of 2026-11-12: 75 independent signals from Nov 2–4, 39 of them bullish or bearish. The 30-day horizon has no results yet (the first ones arrive Dec 1).
+The honest summary, from the offline evaluation in [docs/evaluation.md](docs/evaluation.md) (650 seven-day windows, Nov 2–Dec 9, 2026; calls on the return **in excess of SPY**, with 95% intervals that resample whole days):
 
-| 7-day outcome | Signals | Hit rate | By chance | Avg return vs SPY |
-|---|---|---|---|---|
-| Bullish | 24 | **75%** | 65% | +1.61% |
-| Bearish | 15 | **47%** | 35% | −0.32% |
-| All directional | 39 | **64%** (95% CI 48–77%) | 54% | |
-| Neutral (not scored) | 36 | | | −0.69% |
+| Strategy | 7-day hit rate | 30-day hit rate |
+|---|---|---|
+| LLM, prompt v1 (as stored) | 54.4% (47.8–61.1%), 44% coverage | 65.7% (59.3–72.3%) |
+| **Momentum** (back last month's relative winners) | **56.7%** (50.7–62.3%) | 64.4% (60.0–68.7%) |
+| Always outperform | 51.4% | 53.5% |
+| Chance (same call mix) | ≈ 50% | ≈ 51% |
 
-**How to read it.** Both signal types beat chance by about 10 points, and bullish calls beat SPY by 1.6% on average. But with 39 scored signals the confidence interval (48–77%) still includes the 54% that random calls would get, so this is **not yet evidence of skill**. One week of one market regime proves little either way. Two things to watch:
+**The original LLM signal does not beat a free momentum rule.** The difference is −2.3 points at 7 days and +1.3 at 30 days, both well inside the noise. On the untouched final test window, v1 is a coin flip (49.5%). The strong-looking 30-day numbers are momentum: v1 and the baseline agree. A data problem also turned up: most news the v1 model saw was published *after* the close its outcome is measured from. Prompt v2 fixes that and is being evaluated against the same baselines with decision rules fixed in advance; the report says "no significant improvement" if that is the outcome.
 
-- **Confidence is not calibrated yet.** The 0.7–1.0 bucket hit 3 of 7 (43%), worse than the 0.4–0.7 bucket (20 of 30, 67%). Six of the seven confident calls were bearish, and four of them missed (AMD, AAPL, GOOGL and ORCL on Nov 4) in a week when most stocks rose.
-- **Neutral is the most common call** (36 of 75), which matches the prompt's instruction to stay neutral on thin or mixed news.
+The live [Track record](https://signal-forge-ai.vercel.app/track-record) page shows the same metric per strategy version, with coverage, the momentum baseline on the same calls, Brier scores and a calibration table.
 
-The dashboard's [Track record](https://signal-forge-ai.vercel.app/track-record) page always shows the current numbers.
+## Orchestration with n8n
+
+The daily run can be orchestrated by a self-hosted [n8n](https://n8n.io) instead of the GitHub Actions cron. n8n only sequences the work; the testable logic stays in Python behind small internal endpoints.
+
+```mermaid
+flowchart LR
+    S["Schedule<br/>weekdays 07:15 Vienna"] --> R["POST /internal/runs<br/>(409 = already ran)"]
+    R --> W["GET /internal/watchlist"]
+    W --> L{{"Split in batches<br/>1 ticker"}}
+    L --> N["RSS Read<br/>Google News"] --> SC["POST .../tickers/{t}/score"] --> V["Code: validate response"] --> T["Wait 2 s"] --> L
+    L -- done --> E["POST /internal/evaluate"] --> EM["POST /internal/embed"] --> F["POST .../finish<br/>status, counts, tokens, cost"]
+    X["Error workflow"] --> FA["POST /internal/runs/fail-latest"] --> A["Telegram / email alert"]
+```
+
+- **Internal API** (`/internal/*`): every call needs `Authorization: Bearer <INTERNAL_API_TOKEN>`. Without a token configured, the endpoints answer 503; they are never open by accident.
+- **One run per trading date.** Claiming a run takes a Postgres advisory lock and relies on a partial unique index, so n8n and the GitHub Action can never double-write. A failed date can be claimed again. A retried ticker replaces its earlier result instead of counting twice.
+- **The workflows** live in [`n8n/workflows/`](n8n/workflows) and are generated by [`n8n/build_workflows.py`](n8n/build_workflows.py). Tests check them for dangling connections, endpoints that don't exist, and secrets.
+
+<!-- Screenshot placeholder: add docs/screenshots/n8n-workflow.png and uncomment.
+![n8n daily workflow](docs/screenshots/n8n-workflow.png)
+-->
+
+<details>
+<summary><b>Run n8n locally, import the workflows, switch the flag</b></summary>
+
+1. Create a token and give it to the API: set `INTERNAL_API_TOKEN` in `backend/.env` (local) or on Render.
+
+   ```powershell
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+2. Configure and start n8n (Docker Desktop):
+
+   ```powershell
+   Copy-Item n8n\.env.example n8n\.env      # set N8N_DB_PASSWORD, N8N_ENCRYPTION_KEY, SIGNALFORGE_API_URL
+   docker compose -f docker-compose.n8n.yml --env-file n8n/.env up -d
+   ```
+
+   Then open http://localhost:5678 and create the owner account.
+
+3. Import both workflows (the error handler first, so the daily workflow's error setting resolves):
+
+   ```powershell
+   docker compose -f docker-compose.n8n.yml exec n8n n8n import:workflow --input=/workflows/error-handler.json
+   docker compose -f docker-compose.n8n.yml exec n8n n8n import:workflow --input=/workflows/daily-pipeline.json
+   ```
+
+4. Create credentials in n8n (Credentials → New):
+   - **Header Auth**, named `SignalForge internal API`: Name `Authorization`, Value `Bearer <INTERNAL_API_TOKEN>`.
+   - Optional for alerts: **Telegram API** (`Telegram bot`) or **SMTP** (`SMTP alerts`), and set `ALERT_CHANNEL`, `TELEGRAM_CHAT_ID` or the email addresses in `n8n/.env`.
+
+   Open each HTTP node once to select the credential, then test with **Run manually**.
+5. Switch over: set the repository variable `ORCHESTRATOR=n8n` (GitHub → Settings → Secrets and variables → Actions → Variables) and activate the n8n workflow. The scheduled GitHub job then stands down; a manual GitHub run still works, and the run lock stops the two from overlapping. Set it back to `github` (or delete it) to return.
+
+</details>
 
 ## Tech stack
 
@@ -320,7 +374,7 @@ Frontend: `VITE_API_URL`, the public URL of the API.
 
 ## Limitations
 
-- GitHub runs scheduled jobs late on the free tier. The 05:17 UTC job has started at 12:44–13:55 UTC so far, still before the US open (14:30 UTC). Prices only ever use completed sessions, so even a run that starts after the open stores the previous close.
+- GitHub runs scheduled jobs late on the free tier, by 7 to 17 hours so far, sometimes after midnight UTC, which once put two runs on one date. Prices only ever use completed sessions, and the run lock now refuses a second run for a trading date. n8n's scheduler doesn't have this delay.
 - yfinance is unofficial and can break or rate-limit. Calls are retried and failures are isolated per ticker. Yahoo's news feed is sometimes empty, so Google News carries most of the load.
 - Headlines and short summaries are a thin signal; full articles are not read.
 - Google News links are redirect URLs. An article relevant to two tickers is stored once, under the first.
