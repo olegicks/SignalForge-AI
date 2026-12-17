@@ -35,3 +35,8 @@ services:
         sync: false
       - key: ASK_DAILY_LIMIT
         value: "200"
+      # Bearer token for the /internal endpoints n8n calls; leave unset to keep them disabled.
+      - key: INTERNAL_API_TOKEN
+        sync: false
+      - key: ANALYZER_PROMPT_VERSION
+        value: "v2"
