@@ -145,16 +145,17 @@ Read-only except `POST /ask`. Interactive docs: [`/docs`](https://signalforge-ap
 
 ## Results so far
 
-The honest summary, from the offline evaluation in [docs/evaluation.md](docs/evaluation.md) (650 seven-day windows, Nov 2–Dec 9, 2026; calls on the return **in excess of SPY**, with 95% intervals that resample whole days):
+The honest summary, from the offline walk-forward evaluation in [docs/evaluation.md](docs/evaluation.md). It covers 650 seven-day windows from Nov 2 to Dec 9, 2026, scoring calls on the return **in excess of SPY**, with 95% intervals that resample whole days. The final test window (from Nov 23) was never used to choose anything.
 
-| Strategy | 7-day hit rate | 30-day hit rate |
-|---|---|---|
-| LLM, prompt v1 (as stored) | 54.4% (47.8–61.1%), 44% coverage | 65.7% (59.3–72.3%) |
-| **Momentum** (back last month's relative winners) | **56.7%** (50.7–62.3%) | 64.4% (60.0–68.7%) |
-| Always outperform | 51.4% | 53.5% |
-| Chance (same call mix) | ≈ 50% | ≈ 51% |
+| Strategy | 7-day hit rate, test window | 7-day, all windows | 30-day |
+|---|---|---|---|
+| **Momentum** (back last month's relative winners) | **53.8%** | **56.7%** (50.7–62.3%) | 64.4% |
+| LLM, prompt v1 (news partly after the close) | 49.5% | 54.4% | 65.7% |
+| LLM, prompt v2 (news before the close only) | 47.3% | 50.7% | 52.6% |
+| Ensemble (v2 + momentum, walk-forward) | 53.8% | 51.3% | – |
+| Chance (same call mix) | ≈ 50% | ≈ 50% | ≈ 51% |
 
-**The original LLM signal does not beat a free momentum rule.** The difference is −2.3 points at 7 days and +1.3 at 30 days, both well inside the noise. On the untouched final test window, v1 is a coin flip (49.5%). The strong-looking 30-day numbers are momentum: v1 and the baseline agree. A data problem also turned up: most news the v1 model saw was published *after* the close its outcome is measured from. Prompt v2 fixes that and is being evaluated against the same baselines with decision rules fixed in advance; the report says "no significant improvement" if that is the outcome.
+**No LLM strategy beats a free momentum rule, and the honest one (v2) shows no skill at all.** On the test window v2 is 6.5 points worse than momentum (CI −11.8 to −1.1, significant), and its probabilities barely improve on always saying 50% (Brier 0.259 vs 0.250). v1 looked better because it tracks momentum and saw news published after the close it was scored from: limited to earlier news, the same model's 30-day hit rate drops from 66% to 53%. The ensemble only ties momentum, so it isn't shipped. v2 stays the live prompt because it removes that look-ahead, not because it predicts better. Two-thirds of free RSS headlines turned out to be noise.
 
 The live [Track record](https://signal-forge-ai.vercel.app/track-record) page shows the same metric per strategy version, with coverage, the momentum baseline on the same calls, Brier scores and a calibration table.
 

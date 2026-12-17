@@ -23,6 +23,44 @@
       "avg_excess_in_call_direction": 0.00578,
       "brier": 0.2783
      },
+     "llm_v2": {
+      "windows": 375,
+      "days": 15,
+      "calls": 247,
+      "coverage": 0.6587,
+      "hits": 132,
+      "hit_rate": 0.5344,
+      "wilson_ci": [
+       0.4722,
+       0.5956
+      ],
+      "day_bootstrap_ci": [
+       0.4578,
+       0.6074
+      ],
+      "chance": 0.4978,
+      "avg_excess_in_call_direction": 0.00231,
+      "brier": 0.252
+     },
+     "llm_v2_calibrated": {
+      "windows": 375,
+      "days": 15,
+      "calls": 247,
+      "coverage": 0.6587,
+      "hits": 122,
+      "hit_rate": 0.4939,
+      "wilson_ci": [
+       0.4321,
+       0.5559
+      ],
+      "day_bootstrap_ci": [
+       0.4291,
+       0.5592
+      ],
+      "chance": 0.5146,
+      "avg_excess_in_call_direction": -0.00576,
+      "brier": 0.2574
+     },
      "momentum": {
       "windows": 375,
       "days": 15,
@@ -60,22 +98,73 @@
       "chance": 0.528,
       "avg_excess_in_call_direction": -0.00267,
       "brier": null
+     },
+     "ensemble": {
+      "windows": 375,
+      "days": 15,
+      "calls": 308,
+      "coverage": 0.8213,
+      "hits": 151,
+      "hit_rate": 0.4903,
+      "wilson_ci": [
+       0.4349,
+       0.5459
+      ],
+      "day_bootstrap_ci": [
+       0.4361,
+       0.5455
+      ],
+      "chance": 0.5165,
+      "avg_excess_in_call_direction": -0.00621,
+      "brier": 0.2644
      }
     },
     "comparisons": {
+     "llm_v2 vs llm_v1": {
+      "difference": -0.0378,
+      "ci": [
+       -0.132,
+       0.0421
+      ],
+      "significant": false
+     },
+     "llm_v2 vs momentum": {
+      "difference": -0.0538,
+      "ci": [
+       -0.135,
+       0.0102
+      ],
+      "significant": false
+     },
+     "llm_v2_calibrated vs llm_v2": {
+      "difference": -0.0405,
+      "ci": [
+       -0.1115,
+       0.0383
+      ],
+      "significant": false
+     },
+     "ensemble vs llm_v2": {
+      "difference": -0.0442,
+      "ci": [
+       -0.1301,
+       0.0377
+      ],
+      "significant": false
+     },
+     "ensemble vs momentum": {
+      "difference": -0.098,
+      "ci": [
+       -0.1721,
+       -0.0236
+      ],
+      "significant": true
+     },
      "llm_v1 vs momentum": {
       "difference": -0.016,
       "ci": [
        -0.0742,
        0.0516
-      ],
-      "significant": false
-     },
-     "llm_v1 vs always_outperform": {
-      "difference": 0.0442,
-      "ci": [
-       -0.0544,
-       0.1433
       ],
       "significant": false
      }
@@ -101,6 +190,44 @@
       "chance": 0.5008,
       "avg_excess_in_call_direction": 0.00293,
       "brier": 0.2886
+     },
+     "llm_v2": {
+      "windows": 275,
+      "days": 11,
+      "calls": 203,
+      "coverage": 0.7382,
+      "hits": 96,
+      "hit_rate": 0.4729,
+      "wilson_ci": [
+       0.4054,
+       0.5415
+      ],
+      "day_bootstrap_ci": [
+       0.396,
+       0.5493
+      ],
+      "chance": 0.5008,
+      "avg_excess_in_call_direction": -0.00643,
+      "brier": 0.259
+     },
+     "llm_v2_calibrated": {
+      "windows": 275,
+      "days": 11,
+      "calls": 203,
+      "coverage": 0.7382,
+      "hits": 99,
+      "hit_rate": 0.4877,
+      "wilson_ci": [
+       0.4198,
+       0.556
+      ],
+      "day_bootstrap_ci": [
+       0.4392,
+       0.533
+      ],
+      "chance": 0.4959,
+      "avg_excess_in_call_direction": 0.00049,
+      "brier": 0.2532
      },
      "momentum": {
       "windows": 275,
@@ -139,22 +266,73 @@
       "chance": 0.4945,
       "avg_excess_in_call_direction": -0.00112,
       "brier": null
+     },
+     "ensemble": {
+      "windows": 275,
+      "days": 11,
+      "calls": 275,
+      "coverage": 1.0,
+      "hits": 148,
+      "hit_rate": 0.5382,
+      "wilson_ci": [
+       0.4791,
+       0.5962
+      ],
+      "day_bootstrap_ci": [
+       0.4764,
+       0.5964
+      ],
+      "chance": 0.4978,
+      "avg_excess_in_call_direction": 0.0067,
+      "brier": 0.2501
      }
     },
     "comparisons": {
+     "llm_v2 vs llm_v1": {
+      "difference": -0.0223,
+      "ci": [
+       -0.0768,
+       0.0295
+      ],
+      "significant": false
+     },
+     "llm_v2 vs momentum": {
+      "difference": -0.0653,
+      "ci": [
+       -0.1181,
+       -0.0106
+      ],
+      "significant": true
+     },
+     "llm_v2_calibrated vs llm_v2": {
+      "difference": 0.0148,
+      "ci": [
+       -0.0564,
+       0.0918
+      ],
+      "significant": false
+     },
+     "ensemble vs llm_v2": {
+      "difference": 0.0653,
+      "ci": [
+       -0.0082,
+       0.1362
+      ],
+      "significant": false
+     },
+     "ensemble vs momentum": {
+      "difference": 0.0,
+      "ci": [
+       -0.0436,
+       0.0436
+      ],
+      "significant": false
+     },
      "llm_v1 vs momentum": {
       "difference": -0.0429,
       "ci": [
        -0.1117,
        0.0278
-      ],
-      "significant": false
-     },
-     "llm_v1 vs always_outperform": {
-      "difference": 0.0007,
-      "ci": [
-       -0.0526,
-       0.0597
       ],
       "significant": false
      }
@@ -180,6 +358,44 @@
       "chance": 0.4995,
       "avg_excess_in_call_direction": 0.00473,
       "brier": 0.2827
+     },
+     "llm_v2": {
+      "windows": 650,
+      "days": 26,
+      "calls": 450,
+      "coverage": 0.6923,
+      "hits": 228,
+      "hit_rate": 0.5067,
+      "wilson_ci": [
+       0.4606,
+       0.5526
+      ],
+      "day_bootstrap_ci": [
+       0.4489,
+       0.5612
+      ],
+      "chance": 0.4985,
+      "avg_excess_in_call_direction": -0.00163,
+      "brier": 0.2549
+     },
+     "llm_v2_calibrated": {
+      "windows": 650,
+      "days": 26,
+      "calls": 450,
+      "coverage": 0.6923,
+      "hits": 221,
+      "hit_rate": 0.4911,
+      "wilson_ci": [
+       0.4452,
+       0.5372
+      ],
+      "day_bootstrap_ci": [
+       0.4487,
+       0.5347
+      ],
+      "chance": 0.5087,
+      "avg_excess_in_call_direction": -0.00294,
+      "brier": 0.2556
      },
      "momentum": {
       "windows": 650,
@@ -218,22 +434,73 @@
       "chance": 0.5138,
       "avg_excess_in_call_direction": -0.00201,
       "brier": null
+     },
+     "ensemble": {
+      "windows": 650,
+      "days": 26,
+      "calls": 583,
+      "coverage": 0.8969,
+      "hits": 299,
+      "hit_rate": 0.5129,
+      "wilson_ci": [
+       0.4723,
+       0.5532
+      ],
+      "day_bootstrap_ci": [
+       0.4711,
+       0.5556
+      ],
+      "chance": 0.507,
+      "avg_excess_in_call_direction": -0.00012,
+      "brier": 0.2584
      }
     },
     "comparisons": {
+     "llm_v2 vs llm_v1": {
+      "difference": -0.0372,
+      "ci": [
+       -0.0983,
+       0.0198
+      ],
+      "significant": false
+     },
+     "llm_v2 vs momentum": {
+      "difference": -0.0604,
+      "ci": [
+       -0.1109,
+       -0.0134
+      ],
+      "significant": true
+     },
+     "llm_v2_calibrated vs llm_v2": {
+      "difference": -0.0156,
+      "ci": [
+       -0.0702,
+       0.04
+      ],
+      "significant": false
+     },
+     "ensemble vs llm_v2": {
+      "difference": 0.0062,
+      "ci": [
+       -0.0571,
+       0.0649
+      ],
+      "significant": false
+     },
+     "ensemble vs momentum": {
+      "difference": -0.0542,
+      "ci": [
+       -0.1082,
+       -0.0044
+      ],
+      "significant": true
+     },
      "llm_v1 vs momentum": {
       "difference": -0.0232,
       "ci": [
        -0.0701,
        0.0263
-      ],
-      "significant": false
-     },
-     "llm_v1 vs always_outperform": {
-      "difference": 0.03,
-      "ci": [
-       -0.0317,
-       0.0974
       ],
       "significant": false
      }
@@ -262,6 +529,44 @@
       "avg_excess_in_call_direction": 0.03136,
       "brier": 0.2497
      },
+     "llm_v2": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
+     },
+     "llm_v2_calibrated": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
+     },
      "momentum": {
       "windows": 275,
       "days": 11,
@@ -299,9 +604,68 @@
       "chance": 0.5345,
       "avg_excess_in_call_direction": -0.01577,
       "brier": null
+     },
+     "ensemble": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
      }
     },
     "comparisons": {
+     "llm_v2 vs llm_v1": {
+      "difference": -0.1307,
+      "ci": [
+       -0.2365,
+       -0.0316
+      ],
+      "significant": true
+     },
+     "llm_v2 vs momentum": {
+      "difference": -0.1176,
+      "ci": [
+       -0.2124,
+       -0.0282
+      ],
+      "significant": true
+     },
+     "llm_v2_calibrated vs llm_v2": {
+      "difference": 0.0,
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "significant": false
+     },
+     "ensemble vs llm_v2": {
+      "difference": 0.0,
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "significant": false
+     },
+     "ensemble vs momentum": {
+      "difference": -0.1176,
+      "ci": [
+       -0.2124,
+       -0.0282
+      ],
+      "significant": true
+     },
      "llm_v1 vs momentum": {
       "difference": 0.0131,
       "ci": [
@@ -309,14 +673,6 @@
        0.0914
       ],
       "significant": false
-     },
-     "llm_v1 vs always_outperform": {
-      "difference": 0.1222,
-      "ci": [
-       0.053,
-       0.1982
-      ],
-      "significant": true
      }
     }
    },
@@ -341,6 +697,44 @@
       "avg_excess_in_call_direction": 0.03136,
       "brier": 0.2497
      },
+     "llm_v2": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
+     },
+     "llm_v2_calibrated": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
+     },
      "momentum": {
       "windows": 275,
       "days": 11,
@@ -378,9 +772,68 @@
       "chance": 0.5345,
       "avg_excess_in_call_direction": -0.01577,
       "brier": null
+     },
+     "ensemble": {
+      "windows": 275,
+      "days": 11,
+      "calls": 173,
+      "coverage": 0.6291,
+      "hits": 91,
+      "hit_rate": 0.526,
+      "wilson_ci": [
+       0.4518,
+       0.599
+      ],
+      "day_bootstrap_ci": [
+       0.453,
+       0.5904
+      ],
+      "chance": 0.4986,
+      "avg_excess_in_call_direction": 0.01215,
+      "brier": 0.2493
      }
     },
     "comparisons": {
+     "llm_v2 vs llm_v1": {
+      "difference": -0.1307,
+      "ci": [
+       -0.2365,
+       -0.0316
+      ],
+      "significant": true
+     },
+     "llm_v2 vs momentum": {
+      "difference": -0.1176,
+      "ci": [
+       -0.2124,
+       -0.0282
+      ],
+      "significant": true
+     },
+     "llm_v2_calibrated vs llm_v2": {
+      "difference": 0.0,
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "significant": false
+     },
+     "ensemble vs llm_v2": {
+      "difference": 0.0,
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "significant": false
+     },
+     "ensemble vs momentum": {
+      "difference": -0.1176,
+      "ci": [
+       -0.2124,
+       -0.0282
+      ],
+      "significant": true
+     },
      "llm_v1 vs momentum": {
       "difference": 0.0131,
       "ci": [
@@ -388,30 +841,22 @@
        0.0914
       ],
       "significant": false
-     },
-     "llm_v1 vs always_outperform": {
-      "difference": 0.1222,
-      "ci": [
-       0.053,
-       0.1982
-      ],
-      "significant": true
      }
     }
    }
   }
  },
  "meta": {
-  "generated_at": "2026-12-17T09:31:16+00:00",
+  "generated_at": "2026-12-17T09:47:27+00:00",
   "model": "gpt-6-luna",
   "windows": 650,
   "windows_with_news": 626,
-  "v2_calls": 0,
+  "v2_calls": 626,
   "v2_tokens": {
-   "input": 0,
-   "output": 0
+   "input": 817069,
+   "output": 215065
   },
-  "v2_cost_usd": 0.0,
-  "noise_share": 0.0
+  "v2_cost_usd": 0.1892,
+  "noise_share": 0.6587
  }
 }
