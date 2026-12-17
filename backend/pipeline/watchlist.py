@@ -10,6 +10,15 @@ class WatchlistEntry(BaseModel):
     ticker: str
     name: str
     query: str
+    # Other names headlines use for the company; with the name and ticker they decide
+    # whether a headline is about this company at all.
+    aliases: list[str] = []
+    # Sector benchmark for the relative-return features (e.g. SMH for chip makers).
+    sector_etf: str | None = None
+
+    @property
+    def names(self) -> list[str]:
+        return [self.name, *self.aliases]
 
 
 def load_watchlist(path: Path, limit: int, only: list[str] | None = None) -> list[WatchlistEntry]:
