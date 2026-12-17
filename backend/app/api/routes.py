@@ -19,8 +19,15 @@ from app.schemas import (
     SignalOut,
     TickerDetailOut,
     TrackRecordOut,
+    VersionStats,
 )
-from app.stats import Outcome, horizon_stats, independent_windows
+from app.stats import (
+    Outcome,
+    horizon_stats,
+    independent_windows,
+    relative_horizon_stats,
+    relative_outcome,
+)
 from core.config import get_settings
 from core.db import get_engine, get_session
 from core.models import NewsItem, PipelineRun, PriceBar, Signal
@@ -192,6 +199,30 @@ def track_record(
         ]
         horizons.append(horizon_stats(days, outcomes))
 
+    # Primary metric: calls on the return in excess of SPY, one block per strategy version.
+    versions = []
+    by_strategy: dict[str, list[Signal]] = {}
+    for s in independent:
+        by_strategy.setdefault(s.strategy, []).append(s)
+    for strategy, members in sorted(by_strategy.items()):
+        rel_horizons = []
+        for days in (7, 30):
+            outcomes = [o for s in members if (o := relative_outcome(s, days)) is not None]
+            rel_horizons.append(relative_horizon_stats(days, outcomes))
+        versions.append(
+            VersionStats(
+                strategy=strategy,
+                prompt_version=members[0].prompt_version,
+                signals=session.scalar(
+                    select(func.count()).select_from(Signal).where(Signal.strategy == strategy)
+                )
+                or 0,
+                first_date=min(s.as_of_date for s in members),
+                last_date=max(s.as_of_date for s in members),
+                horizons=rel_horizons,
+            )
+        )
+
     recent = [
         EvaluatedSignalOut.model_validate(s).model_copy(
             update={"overlaps_newer": s.id not in kept_ids}
@@ -202,5 +233,6 @@ def track_record(
         total_signals=total,
         overlapping_excluded=len(evaluated) - len(independent),
         horizons=horizons,
+        versions=versions,
         recent_evaluated=recent,
     )

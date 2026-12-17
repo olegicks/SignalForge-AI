@@ -1,9 +1,19 @@
 from dataclasses import dataclass
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
-from app.stats import Outcome, horizon_stats, independent_windows, is_hit, wilson_interval
+from app.stats import (
+    Outcome,
+    RelativeOutcome,
+    horizon_stats,
+    independent_windows,
+    is_hit,
+    relative_horizon_stats,
+    relative_outcome,
+    wilson_interval,
+)
 
 
 @pytest.mark.parametrize(
@@ -120,3 +130,45 @@ def test_horizon_stats_empty() -> None:
     assert stats.hit_rate_ci is None and stats.expected_hit_rate is None
     assert stats.by_signal["bullish"].avg_return is None
     assert all(b.hit_rate is None for b in stats.by_confidence)
+
+
+# --- market-relative calls ---------------------------------------------------------------------
+
+
+def test_relative_stats_with_momentum_baseline_coverage_and_brier() -> None:
+    outcomes = [
+        RelativeOutcome("outperform", 0.7, None, 0.03, "outperform"),  # hit; momentum hit
+        RelativeOutcome("outperform", 0.6, 0.55, -0.01, "underperform"),  # miss; momentum hit
+        RelativeOutcome("underperform", 0.3, None, -0.02, "outperform"),  # hit; momentum miss
+        RelativeOutcome("neutral", 0.5, None, 0.04, "outperform"),  # no call; momentum hit
+    ]
+    stats = relative_horizon_stats(7, outcomes)
+    assert (stats.evaluated, stats.calls, stats.coverage) == (4, 3, 0.75)
+    assert (stats.hits, stats.hit_rate) == (2, 0.6667)
+    # Momentum on the same 3 called signals: 2 of 3; on all 4: 3 of 4.
+    assert (stats.momentum_on_calls, stats.momentum_on_calls_n) == (0.6667, 3)
+    assert (stats.momentum_all, stats.momentum_all_n) == (0.75, 4)
+    assert stats.always_outperform_hit_rate == 0.5
+    assert stats.avg_excess_on_calls == pytest.approx((0.03 - 0.01 + 0.02) / 3, abs=1e-6)
+    # Brier uses the calibrated value where there is one (0.55 instead of 0.6).
+    assert stats.brier_raw == pytest.approx((0.09 + 0.36 + 0.09 + 0.25) / 4, abs=1e-4)
+    assert stats.brier_calibrated == pytest.approx((0.09 + 0.3025 + 0.09 + 0.25) / 4, abs=1e-4)
+    assert stats.calibrated_share == 0.25
+    assert sum(b.count for b in stats.reliability) == 4
+
+
+def test_v1_signals_are_read_as_relative_calls() -> None:
+    v1 = SimpleNamespace(
+        signal="bearish",
+        confidence=0.6,
+        relative_signal=None,
+        p_outperform_7d=None,
+        p_calibrated_7d=None,
+        return_7d=-0.05,
+        benchmark_return_7d=-0.01,
+        features=None,
+    )
+    o = relative_outcome(v1, 7)
+    assert (o.call, o.p, o.excess, o.momentum) == ("underperform", 0.2, pytest.approx(-0.04), None)
+    pending = SimpleNamespace(**{**vars(v1), "return_7d": None})
+    assert relative_outcome(pending, 7) is None
